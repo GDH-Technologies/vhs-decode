@@ -162,7 +162,7 @@ hour.
 
 ## The install step
 
-Each fleet node runs `pipx install --force "$GITHUB_WORKSPACE[<extras>]"` (bare
+Each fleet node runs `pipx install --force --python "$DEPLOY_PYTHON" "$GITHUB_WORKSPACE[<extras>]"` (bare
 `"$GITHUB_WORKSPACE"`, with no bracket suffix, if the node resolves to no extras at all —
 `pipx install "/path[]"` is not a valid requirement).
 
@@ -210,8 +210,32 @@ nothing depends on how a given `paste(1)` treats the `-` stdin operand across BS
 userlands.
 
 Post-install it verifies, from `/tmp` (inside the workspace, cwd is on `sys.path` and the
-source tree masks whether the build produced anything), that the Cython extensions import
-and that `vhsdecode.rust_utils._HAS_VHSD_RUST` is true.
+source tree masks whether the build produced anything), that the venv runs `$DEPLOY_PYTHON`'s
+version, that the Cython extensions import and that `vhsdecode.rust_utils._HAS_VHSD_RUST` is
+true.
+
+### One Python for the whole fleet: `DEPLOY_PYTHON`
+
+The workflow's top-level `env` sets `DEPLOY_PYTHON: python3.15`. Both verify jobs build
+their throwaway venv with it, and both deploy jobs pass it to `pipx install --python`, so CI
+tests the interpreter it deploys, and no node depends on what its own `python3` happens to be
+(3.15 on Fedora 45, 3.14 on Fedora 44). Set 2026-12-02.
+
+- **Every host needs that version's headers.** On Fedora that is `python3.15-devel`; air0's
+  Homebrew `python@3.15` ships them. Without them the build dies with
+  `fatal error: 'Python.h' file not found`. That is how wm's deploy failed on 2026-12-02: its
+  venv was half-converted to 3.15 by the F45 upgrade, pip ran on 3.14, and F45 installs no 3.14
+  headers. The verify step's version check exists to catch that half-converted state.
+- **`cuda13` installs nothing on 3.15.** cupy-cuda13x 14.2.0 has no cp315 wheel, and CuPy
+  14.3 adds nvmath-python, which has none either
+  ([NVIDIA/nvmath-python#72](https://github.com/NVIDIA/nvmath-python/issues/72)). The
+  `cuda13` extra in `pyproject.toml` carries a `python_version < '3.15'` marker on each of its
+  packages, so the extra stays in every host's spec and baseline but resolves to nothing, and
+  `--use-gpu` falls back to the CPU. To re-enable GPU decoding, drop the marker once both
+  packages publish cp315 wheels. Nothing on the hosts needs to change.
+- **wf1's and lws's GPUs cannot use `cuda13` at all.** CUDA 13 dropped Maxwell (lws, Quadro
+  M620, sm_50) and Pascal (wf1, GTX 1080, sm_61): on 3.14, CuPy's FFT probe already failed
+  on both and the decode fell back to the CPU. Working GPU decoding there would need `cuda12`.
 
 `~/.cargo/bin` and `~/.local/bin` are prepended to `PATH`: the runner is a systemd service
 with a minimal environment, and the `vhsd_rust` ext-module in `pyproject.toml` is not marked
@@ -459,7 +483,7 @@ macOS-related. The git history has them.
 
 ```bash
 git submodule update --init --depth 1 tests/data
-python3 -m venv /tmp/vhsd-venv
+python3.15 -m venv /tmp/vhsd-venv   # DEPLOY_PYTHON in the workflow
 /tmp/vhsd-venv/bin/python -m pip install ".[test]"
 cd /tmp && /tmp/vhsd-venv/bin/python -c "import vhsdecode.rust_utils as r; print(r._HAS_VHSD_RUST)"
 cd /tmp && GITHUB_WORKSPACE=~/Repos/vhs-decode ~/Repos/vhs-decode/tests/run_unit.sh
