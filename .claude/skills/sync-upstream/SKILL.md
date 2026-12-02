@@ -29,7 +29,7 @@ nothing under `.claude/` is tracked in this repo, so it never goes into a PR.
 | Default target | oyvindln's newest plain release tag (`git ls-remote --tags upstream`). He tags rarely, so the usual target is `upstream/vhs_decode`. `v0.5`/`v0.6`/`v0.7` are ancient ld-decode tags that sort above `v0.4.0`: read the preflight's "release at merge-base" line, never a version sort |
 | Worktree | `EnterWorktree` name `chore/merge-upstream-YYYY-MM-DD`: the `worktrees@gdh` plugin bases it on `origin/main` under `.claude/worktrees/chore+merge-upstream-YYYY-MM-DD`. A hand-run `git worktree add` is denied by the managed policy. Then run `git submodule update --init --depth 1 tests/data` inside it (~300 MB; without it six unit tests fail with FileNotFoundError). Check `git status --short --branch` and `git merge-base --is-ancestor origin/main HEAD` |
 | Upstream-owned | The 15 inherited `.github/workflows/*.yml` (byte-identical to upstream, disabled by repo setting, see `.github/GDH_SELFHOSTED_CI.md`), `flake.nix`, `cmake_modules/*`, `ld-*` root scripts, `lddecode/ac3rf.py`, `lddecode/start_finder.py`, `lddecode/compress.py`, `lddecode/cut.py`, `lddecode/lds.py`, `tests/test_*.py` |
-| Fork-only | `.claude/*`, `CLAUDE.md`, `UPSTREAM_SUBMISSION.md`, `.github/GDH_SELFHOSTED_CI.md`, `.github/workflows/deploy-self-hosted.yml`, `.github/workflows/gdh-version-bump.yml`, `scripts/gdh_version.py`, `lddecode/tbc_db.py`, `lddecode/decoder_events.py`, `lddecode/picture_metrics.py`, `vhsdecode/gpu_backend.py`, `vhs_scripts/benchmark_gpu_phase1.py`, `docs/user-guide/gpu-decoding.md`, and the fork's `tests/unit/test_{decoder_events,field_numbering,flac_frame_count,gpu_backend,input_format,picture_metrics,setup_compiler_selection,sosfiltfilt_fallback,tbc_db_*,version_flag}.py`. A conflict in one of these is a leak |
+| Fork-only | `.claude/*`, `CLAUDE.md`, `UPSTREAM_SUBMISSION.md`, `.github/GDH_SELFHOSTED_CI.md`, `.github/workflows/deploy-self-hosted.yml`, `.github/workflows/gdh-version-bump.yml`, `scripts/gdh_version.py`, `lddecode/tbc_db.py`, `lddecode/decoder_events.py`, `lddecode/picture_metrics.py`, `vhsdecode/gpu_backend.py`, `vhsdecode/lazy_imports.py`, `vhs_scripts/benchmark_gpu_phase1.py`, `docs/user-guide/gpu-decoding.md`, and the fork's `tests/unit/test_{decoder_events,field_numbering,flac_frame_count,gpu_backend,input_format,lazy_imports,picture_metrics,setup_compiler_selection,sosfiltfilt_fallback,tbc_db_*,version_flag}.py`. A conflict in one of these is a leak |
 | Agent files | Constraints live in the tracked root `CLAUDE.md` (not `.claude/CLAUDE.md`). Mirror new upstream always/never rules there, in the sync PR |
 | PR | `/github:open-pr` (GitHub MCP `create_pull_request`, draft), repo `GDH-Technologies/vhs-decode`, base `main`; the `github@gdh` plugin's hook appends the provenance footer. No kind labels exist and past PRs carry none; the title is Conventional-Commit style. Label each follow-on commit fork-only or upstream-bound in its message and in the PR body |
 
@@ -46,7 +46,8 @@ gdh-sync-preflight --base origin/main --target <ref> --upstream upstream \
   --fork-only '.github/GDH_SELFHOSTED_CI.md' --fork-only '.github/workflows/deploy-self-hosted.yml' \
   --fork-only '.github/workflows/gdh-version-bump.yml' --fork-only 'scripts/gdh_version.py' \
   --fork-only 'lddecode/tbc_db.py' --fork-only 'lddecode/decoder_events.py' \
-  --fork-only 'lddecode/picture_metrics.py' --fork-only 'vhsdecode/gpu_backend.py'
+  --fork-only 'lddecode/picture_metrics.py' --fork-only 'vhsdecode/gpu_backend.py' \
+  --fork-only 'vhsdecode/lazy_imports.py'
 ```
 
 Fetch with `git fetch --no-tags upstream`. The fork carries upstream's 53 tags already (pushed
@@ -95,6 +96,13 @@ Fetch with `git fetch --no-tags upstream`. The fork carries upstream's 53 tags a
   puts it (on the tripping field, with the fault bit); see `CLAUDE.md`. PR #20.
 - **Toolkit log contracts** (`CLAUDE.md`): the `File Frame` lines and the
   `Took ... FPS post-setup` line keep their format; `--recheck_phase` stays deleted.
+- **CLI lazy imports** (`vhsdecode/lazy_imports.py`, fork-only, 2026-12-02). `pyproject.toml`
+  points `vhs-decode`, `hifi-decode` and `cvbs-decode` at its shims, not at each `main`. Each
+  `main` calls `lazy_imports.finish()` right after `parse_args`. Keep both on a conflict. An
+  upstream edit that moves `parse_args`, or adds a new parse site, merges silently: put the
+  `finish()` call after it, or numba fails to compile on a still-lazy global. A new
+  module-level `import matplotlib.pyplot` on a decode path merges silently too; move it into
+  the plotting code. Pinned by `tests/unit/test_lazy_imports.py`.
 - **`pyproject.toml` / `setup.py`.** The `cuda11/12/13` extras, `setuptools_scm>=10,<11`
   with the nested gdh tables, and the `setup.py` `-flto` clang probe.
 - **New upstream workflow files.** The inherited ones are disabled by repo setting, not

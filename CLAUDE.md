@@ -55,6 +55,14 @@ for general project documentation.
   wm's `~/.local/share/applications` entries use. A bundle (APPDIR or `_MEIPASS`) still
   gets `vhs-decode`. A new upstream GUI entry point that calls `apply_app_identity(app)`
   bare gets `vhs-decode`; pass it the right id.
+- **CLI lazy imports** (`vhsdecode/lazy_imports.py`, fork-only, 2026-12-02). On 3.15,
+  `vhs-decode`, `hifi-decode` and `cvbs-decode` start through shims that defer our packages'
+  imports, so `--help` takes 0.4–0.6 s instead of 1.1–2.0 s. Each `main` calls
+  `lazy_imports.finish()` right after `parse_args`, which resolves everything before any
+  decode code runs. numba cannot compile an `@njit` function whose global is still lazy, so
+  an upstream merge that moves `parse_args` needs the call moved with it. A global
+  `PYTHON_LAZY_IMPORTS=all` crashes numba; `VHS_DECODE_EAGER_IMPORTS=1` turns the shims off.
+  Details in the sync-upstream profile.
 - **`cuda13` carries a fork-only `python_version < '3.15'` marker** in `pyproject.toml`
   (2026-12-02), because CuPy and nvmath-python publish no cp315 wheels yet. Keep it
   through upstream merges until both do, then drop it to bring back GPU decoding (see
