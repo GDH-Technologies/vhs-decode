@@ -241,6 +241,11 @@ Full detail in **`.github/GDH_SELFHOSTED_CI.md`** — read it before touching CI
   the baseline is per-node rather than one fleet-wide default.
 - Offline nodes (usually `lws` and `air0`) **queue rather than fail** — up to 24h. `wf1`,
   `lws` and `air0` are `continue-on-error`, so only `wm` can turn a merge red.
+- **Each deploy leg warms the numba cache** (since 2026-12-02): one `vhs_ntsc` vhs-decode
+  and one PAL HiFi hifi-decode through the installed CLIs, because every reinstall leaves
+  numba's on-disk cache cold (~12 s of compiling on the first decode otherwise). The
+  warm-up is also the deploy's smoke test: a failed warm-up (or one that writes no fields)
+  fails the leg like any other step.
 
 - **A skipped test file cannot turn a run red.** Both `tests/unit/test_setup_*.py` files
   `importorskip("setuptools")`. venvs stopped bundling setuptools in Python 3.12, and CI's

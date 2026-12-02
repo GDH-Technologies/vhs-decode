@@ -14,8 +14,8 @@ Four stages, one pair per platform, plus a small availability gate:
 | `preflight` | asks GitHub whether `air0` is online | `wm` | — |
 | `verify-fedora` | build + unit tests | `wm` | — |
 | `verify-macos` | build + unit tests | `air0` | `preflight` (skipped if offline) |
-| `deploy-fedora` | pipx install | `wm`, `wf1`, `lws` | `verify-fedora` |
-| `deploy-macos` | pipx install | `air0` | `verify-macos` |
+| `deploy-fedora` | pipx install + numba warm-up | `wm`, `wf1`, `lws` | `verify-fedora` |
+| `deploy-macos` | pipx install + numba warm-up | `air0` | `verify-macos` |
 
 **The two platforms are independent.** Each deploys on the strength of its own build and
 tests; neither can block, gate or stall the other. A red `wm` does not stop a macOS deploy,
@@ -151,7 +151,8 @@ With `tests/data` checked out, `tests/unit` is green. Counts observed in CI on 2
 green rather than on the number.
 
 The workflow initialises it explicitly rather than using `submodules: recursive`, which
-would also clone the `testdata` laserdisc submodule that nothing here reads:
+would also clone the `testdata` laserdisc submodule that nothing here reads. The deploy
+jobs fetch it as well, for the numba warm-up's `vhs_ntsc.flac`:
 
 ```bash
 git submodule update --init --depth 1 tests/data   # ~300 MB
@@ -213,6 +214,31 @@ Post-install it verifies, from `/tmp` (inside the workspace, cwd is on `sys.path
 source tree masks whether the build produced anything), that the venv runs `$DEPLOY_PYTHON`'s
 version, that the Cython extensions import and that `vhsdecode.rust_utils._HAS_VHSD_RUST` is
 true.
+
+### The numba warm-up
+
+After the verify step, both deploy jobs decode two short fixtures through the freshly
+installed CLIs, to fill numba's on-disk cache. Added 2026-12-02.
+
+- **Why.** numba keeps each `cache=True` function's compiled code in `__pycache__` beside
+  its source in the pipx venv's site-packages, keyed to that source file's timestamp. Every
+  `pipx install --force` rewrites those files, so every deploy left the cache cold, and the
+  first decode afterwards compiled for about 12 s (`vhs_ntsc` on `wm`: 18.1 s the first run,
+  6.4 s after).
+- **What.** `git submodule update --init --depth 1 tests/data` (the same fetch as the
+  verify jobs), then, in `$RUNNER_TEMP/numba-warm` (on disk; `/tmp` is tmpfs on `wm`):
+  - `vhs-decode --system NTSC --tf VHS -f 17.9 --overwrite tests/data/vhs_ntsc.flac warm`
+    (the `vhs_ntsc` entry in `tests/run_integration.sh`);
+  - `hifi-decode --pal -f 10 --threads 1 --overwrite tests/hifi_fixtures/VHS_PAL_HiFi_FM_RF_8-bit_10msps_5sec.flac warm_hifi.flac`
+    (the argv of `tests/unit/test_hifi_decode_smoke.py`). PAL because the repo has no
+    NTSC HiFi RF fixture, and client tapes cannot go in a public repo.
+
+  Each decode's wall time is printed, and the directory is deleted afterwards.
+- **It is a smoke test too.** The step has no `if:`, so a failed warm-up fails that leg,
+  and only `wm`'s leg can turn the run red, as with every other step. Exit 0 is not taken as
+  success, because a decode that handles no fields still exits 0: the step also requires a
+  non-empty `warm.tbc`, a `warm.tbc.json` with at least one field, and a non-empty
+  `warm_hifi.flac`. The job summary says whether the cache was warmed.
 
 ### One Python for the whole fleet: `DEPLOY_PYTHON`
 
