@@ -11,6 +11,7 @@ import pyximport; pyximport.install(language_level=3, setup_args={'include_dirs'
 import lddecode.utils as lddu
 from lddecode.utils_logging import init_logging
 from cvbsdecode.process import CVBSDecode
+from vhsdecode import lazy_imports
 from vhsdecode.cmdcommons import (
     common_parser,
     select_sample_freq,
@@ -107,6 +108,7 @@ def main(args=None):
     )
 
     args = parser.parse_args(args)
+    lazy_imports.finish()
     try:
         filename, outname, firstframe, req_frames = get_basics(args)
     except IOArgsException as e:
