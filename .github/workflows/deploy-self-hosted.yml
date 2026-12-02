@@ -70,6 +70,18 @@ concurrency:
   group: selfhosted-${{ github.ref }}
   cancel-in-progress: true
 
+# The one interpreter every job builds, tests and installs with. Named explicitly rather
+# than left to each host's `python3`, which is 3.15 on Fedora 45 (wm) but 3.14 on Fedora 44
+# (wf1, lws), so CI's throwaway venv and every node's pipx venv run the same Python.
+#
+# Needs the version's headers on every host: python3.15-devel on Fedora (wm has it;
+# wf1 and lws need `sudo dnf install python3.15-devel`), Homebrew's python@3.15 on air0.
+# A missing header fails the build with `fatal error: 'Python.h' file not found` -- what
+# broke wm's deploy on 2026-12-02, when pip built against 3.14 headers that F45 does not
+# install.
+env:
+  DEPLOY_PYTHON: python3.15
+
 jobs:
   preflight:
     name: Check air0 availability
@@ -220,7 +232,7 @@ jobs:
         run: |
           set -euo pipefail
           rm -rf "$RUNNER_TEMP/venv"
-          python3 -m venv "$RUNNER_TEMP/venv"
+          "$DEPLOY_PYTHON" -m venv "$RUNNER_TEMP/venv"
           "$RUNNER_TEMP/venv/bin/python" -m pip install --quiet --upgrade pip
           "$RUNNER_TEMP/venv/bin/python" -m pip install ".[test]"
 
@@ -317,7 +329,7 @@ jobs:
         run: |
           set -euo pipefail
           rm -rf "$RUNNER_TEMP/venv"
-          python3 -m venv "$RUNNER_TEMP/venv"
+          "$DEPLOY_PYTHON" -m venv "$RUNNER_TEMP/venv"
           "$RUNNER_TEMP/venv/bin/python" -m pip install --quiet --upgrade pip
           "$RUNNER_TEMP/venv/bin/python" -m pip install ".[test]"
 
@@ -498,7 +510,7 @@ jobs:
           else
             target="${GITHUB_WORKSPACE}"
           fi
-          pipx install --force "$target"
+          pipx install --force --python "$DEPLOY_PYTHON" "$target"
           version="$(pipx list --json | python3 -c 'import json,sys; d=json.load(sys.stdin); v=(d.get("venvs") or {}).get("vhs-decode") or {}; print(((v.get("metadata") or {}).get("main_package") or {}).get("package_version") or "unknown")')"
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "installed vhs_decode $version on ${{ matrix.host }}"
@@ -511,6 +523,9 @@ jobs:
           venvs="$(pipx environment --value PIPX_LOCAL_VENVS)"
           py="$venvs/vhs-decode/bin/python"
           test -x "$py" || { echo "::error::pipx venv interpreter missing at $py"; exit 1; }
+          # `pipx install --force` reuses the venv directory, and on 2026-12-02 wm's came out
+          # half-converted: pyvenv.cfg said 3.15 while bin/python still pointed at 3.14.
+          "$py" -c "import sys; want='${DEPLOY_PYTHON#python}'; got='%d.%d' % sys.version_info[:2]; print('venv Python', got); raise SystemExit(0 if got == want else f'venv runs Python {got}, expected {want}')"
           cd /tmp
           "$py" -c "import vhsdecode.linear_filter, vhsdecode.sync; print('Cython OK')"
           "$py" -c "import vhsdecode.rust_utils as r; print('vhsd_rust present:', r._HAS_VHSD_RUST); raise SystemExit(0 if r._HAS_VHSD_RUST else 'vhsd_rust missing -- this node would silently take the scipy sosfiltfilt fallback')"
@@ -624,7 +639,7 @@ jobs:
           else
             target="${GITHUB_WORKSPACE}"
           fi
-          pipx install --force "$target"
+          pipx install --force --python "$DEPLOY_PYTHON" "$target"
           version="$(pipx list --json | python3 -c 'import json,sys; d=json.load(sys.stdin); v=(d.get("venvs") or {}).get("vhs-decode") or {}; print(((v.get("metadata") or {}).get("main_package") or {}).get("package_version") or "unknown")')"
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "installed vhs_decode $version on ${{ matrix.host }}"
@@ -641,6 +656,9 @@ jobs:
           venvs="$(pipx environment --value PIPX_LOCAL_VENVS)"
           py="$venvs/vhs-decode/bin/python"
           test -x "$py" || { echo "::error::pipx venv interpreter missing at $py"; exit 1; }
+          # `pipx install --force` reuses the venv directory, and on 2026-12-02 wm's came out
+          # half-converted: pyvenv.cfg said 3.15 while bin/python still pointed at 3.14.
+          "$py" -c "import sys; want='${DEPLOY_PYTHON#python}'; got='%d.%d' % sys.version_info[:2]; print('venv Python', got); raise SystemExit(0 if got == want else f'venv runs Python {got}, expected {want}')"
           cd /tmp
           "$py" -c "import vhsdecode.linear_filter, vhsdecode.sync; print('Cython OK')"
           "$py" -c "import vhsdecode.rust_utils as r; print('vhsd_rust present:', r._HAS_VHSD_RUST); raise SystemExit(0 if r._HAS_VHSD_RUST else 'vhsd_rust missing -- this node would silently take the scipy sosfiltfilt fallback')"

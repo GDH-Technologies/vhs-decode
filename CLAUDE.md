@@ -55,6 +55,10 @@ for general project documentation.
   wm's `~/.local/share/applications` entries use. A bundle (APPDIR or `_MEIPASS`) still
   gets `vhs-decode`. A new upstream GUI entry point that calls `apply_app_identity(app)`
   bare gets `vhs-decode`; pass it the right id.
+- **`cuda13` carries a fork-only `python_version < '3.15'` marker** in `pyproject.toml`
+  (2026-12-02), because CuPy and nvmath-python publish no cp315 wheels yet. Keep it
+  through upstream merges until both do, then drop it to bring back GPU decoding (see
+  Fleet deployment and `.github/GDH_SELFHOSTED_CI.md`).
 
 ## Field numbering in `.tbc.json` / `.tbc.db`
 
@@ -121,9 +125,14 @@ SQLite path keys on `field_id = seqNo - 1` — so the metadata is only readable 
   see the editable/`vhsd_rust` bullet below. Consequence: pure-Python edits in the repo no
   longer reach the installed CLIs, so **rebuild after every change**, not just Rust/Cython
   ones.
-- GPU support is durable now: `cuda13` (also `cuda12`/`cuda11`) is a real extra in
-  `pyproject.toml`, and workflow-master's pipx spec includes it. cupy no longer depends on
-  hand-injection surviving, so `pipx reinstall` is safe.
+- `cuda13` (also `cuda12`/`cuda11`) is a real extra in `pyproject.toml`, and the Fedora
+  hosts' pipx specs include it, so cupy never depends on hand-injection and
+  `pipx reinstall` is safe.
+- **The whole fleet runs Python 3.15 since 2026-12-02**, pinned by `DEPLOY_PYTHON` in
+  `deploy-self-hosted.yml`. On 3.15 `cuda13` installs nothing (marker above), so
+  `--use-gpu` falls back to the CPU on every host. It only ever worked on wm: CUDA 13
+  dropped wf1's Pascal GTX 1080 and lws's Maxwell Quadro M620, and on 3.14 CuPy's FFT
+  probe already failed on both. Those two would need `cuda12`.
 - **Regular→editable switch gotcha** (hit on two hosts, expect it on any): the old
   install's numba `.nbc`/`.nbi` and `.pyc` caches leave `__init__.py`-less husk dirs in
   site-packages (`vhsdecode/`, `vhsdecode/addons/`, `vhsdecode/hifi/`; also check
@@ -225,6 +234,8 @@ Full detail in **`.github/GDH_SELFHOSTED_CI.md`** — read it before touching CI
   rather than at `~/Repos/vhs-decode`.
 - Current baselines: `wm` = `intel,hifi_gui_qt6,cuda13,gnuradio,hifi_gnuradio,test`;
   `wf1`/`lws` = `intel,hifi_gui_qt6,cuda13`; `air0` = `hifi_gui_qt6,hifi_gnuradio`.
+  Every job builds and installs with `DEPLOY_PYTHON` (`python3.15`), so every host needs
+  that version's headers (`python3.15-devel` on Fedora).
   **`intel` and `cuda*` cannot be installed on Apple Silicon at all** — `intel-cmplr-lib-rt`
   and `icc_rt` publish no macOS wheels and no sdist, and cupy is NVIDIA-only — which is why
   the baseline is per-node rather than one fleet-wide default.
@@ -313,7 +324,8 @@ these silently breaks fleet decode jobs:
   `Took ... FPS post-setup` line for completion-rate comparison. Changing these log
   lines breaks fleet progress reporting.
 - GPU decode (`--use-gpu`) additionally requires cupy present in that host's vhs-decode
-  pipx venv (see Fleet deployment above).
+  pipx venv (see Fleet deployment above). On Python 3.15 no host has it, so the flag
+  silently falls back to the CPU.
 
 ## MISRC-GUI (capture tool, GDH-Technologies/MISRC-GUI fork at ~/Repos/MISRC-GUI)
 
