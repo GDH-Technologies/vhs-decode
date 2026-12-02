@@ -18,6 +18,11 @@
 #   deploy-fedora   -- pipx install on wm, wf1, lws    [needs verify-fedora]
 #   deploy-macos    -- pipx install on air0            [needs verify-macos]
 #
+# Each deploy leg then warms numba's on-disk cache with one short vhs-decode and one
+# hifi-decode run through the freshly installed CLIs, so the first real decode after a
+# deploy does not spend ~12 s compiling. That run is also a smoke test: if it fails, the
+# leg fails.
+#
 # The two platforms are INDEPENDENT by design: each deploys on the strength of its own
 # build and tests, and neither can block or stall the other. A red wm therefore does not
 # stop a macOS deploy, and vice versa.
@@ -408,7 +413,8 @@ jobs:
         with:
           # As above: setuptools_scm needs the tags to stamp 0.4.x.devNN.
           fetch-depth: 0
-          # Deploy only builds and installs; nothing here reads the test fixtures.
+          # Only tests/data is needed (by the numba warm-up), and it is fetched explicitly
+          # there; `recursive` would also clone the unused `testdata` laserdisc submodule.
           submodules: false
 
       - name: Put the Rust toolchain and pipx on PATH
@@ -547,11 +553,59 @@ jobs:
           "$py" -c "import vhsdecode.rust_utils as r; print('vhsd_rust present:', r._HAS_VHSD_RUST); raise SystemExit(0 if r._HAS_VHSD_RUST else 'vhsd_rust missing -- this node would silently take the scipy sosfiltfilt fallback')"
           command -v vhs-decode >/dev/null || { echo "::error::vhs-decode not on PATH after install"; exit 1; }
 
+      - name: Fetch the warm-up fixture
+        # The submodule the verify jobs fetch: vhs_ntsc.flac lives in tests/data. The HiFi
+        # fixture is committed under tests/hifi_fixtures and needs no fetch.
+        run: git submodule update --init --depth 1 tests/data
+
+      - name: Warm the numba cache
+        id: warm
+        # numba keeps its compiled functions (cache=True) in __pycache__ beside their source
+        # in the pipx venv's site-packages, keyed to each source file's timestamp, and every
+        # reinstall rewrites those files. Left cold, the first decode after each deploy
+        # spends about 12 s compiling (vhs_ntsc on wm, 2026-12-02: 18.1 s first run, 6.4 s
+        # after). One short decode of each kind here pays that once, in CI.
+        #
+        # It is also an end-to-end smoke test of the installed CLIs, so a failure fails this
+        # leg: no `if:`. Exit 0 alone proves nothing -- a decode that handles no fields still
+        # exits 0 -- so the outputs are checked as well.
+        #
+        # Runs in $RUNNER_TEMP, on disk; never /tmp, which is tmpfs on wm. Keep in sync with
+        # deploy-macos's step of the same name.
+        run: |
+          set -euo pipefail
+          warm="$RUNNER_TEMP/numba-warm"
+          rm -rf "$warm"
+          mkdir -p "$warm"
+          cd "$warm"
+
+          # Flags from tests/run_integration.sh's vhs_ntsc entry.
+          start=$(date +%s)
+          vhs-decode --system NTSC --tf VHS -f 17.9 --overwrite \
+            "$GITHUB_WORKSPACE/tests/data/vhs_ntsc.flac" warm
+          echo "vhs-decode warm-up: $(( $(date +%s) - start )) s"
+          test -s warm.tbc || { echo "::error::vhs-decode warm-up wrote no warm.tbc"; exit 1; }
+          "$DEPLOY_PYTHON" -c 'import json, sys; n = len(json.load(open("warm.tbc.json")).get("fields") or []); print("warm.tbc.json fields:", n); sys.exit(0 if n > 0 else "vhs-decode warm-up wrote no fields")'
+
+          # argv from tests/unit/test_hifi_decode_smoke.py. PAL because the repo holds no NTSC
+          # HiFi RF fixture, and client tapes cannot go in this public repo.
+          start=$(date +%s)
+          hifi-decode --pal -f 10 --threads 1 --overwrite \
+            "$GITHUB_WORKSPACE/tests/hifi_fixtures/VHS_PAL_HiFi_FM_RF_8-bit_10msps_5sec.flac" \
+            warm_hifi.flac
+          echo "hifi-decode warm-up: $(( $(date +%s) - start )) s"
+          test -s warm_hifi.flac || { echo "::error::hifi-decode warm-up wrote no warm_hifi.flac"; exit 1; }
+
+          cd "$RUNNER_TEMP"
+          rm -rf "$warm"
+          echo "warmed=true" >> "$GITHUB_OUTPUT"
+
       - name: Summary
         if: always()
         env:
           INSTALLED_VERSION: ${{ steps.install.outputs.version }}
           EXTRAS: ${{ steps.extras.outputs.extras }}
+          WARMED: ${{ steps.warm.outputs.warmed }}
         run: |
           set -euo pipefail
           {
@@ -559,6 +613,11 @@ jobs:
             echo
             echo "- version: \`${INSTALLED_VERSION:-n/a}\`"
             echo "- extras: \`${EXTRAS:-n/a}\`"
+            if [ "${WARMED:-}" = "true" ]; then
+              echo "- numba cache warmed (vhs-decode + hifi-decode)"
+            else
+              echo "- numba cache **not** warmed"
+            fi
             echo "- result: \`${{ job.status }}\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -698,11 +757,46 @@ jobs:
           test -n "$shim" || { echo "::error::vhs-decode not on PATH after install"; exit 1; }
           echo "vhs-decode resolves to $shim"
 
+      - name: Fetch the warm-up fixture
+        # ~300 MB. See the note on the same step in deploy-fedora.
+        run: git submodule update --init --depth 1 tests/data
+
+      - name: Warm the numba cache
+        id: warm
+        # Identical to deploy-fedora's step of the same name -- see the rationale there.
+        # Keep the two in sync. The CLIs are the pipx shims in ~/.local/bin, so the venv
+        # path's space never reaches this script.
+        run: |
+          set -euo pipefail
+          warm="$RUNNER_TEMP/numba-warm"
+          rm -rf "$warm"
+          mkdir -p "$warm"
+          cd "$warm"
+
+          start=$(date +%s)
+          vhs-decode --system NTSC --tf VHS -f 17.9 --overwrite \
+            "$GITHUB_WORKSPACE/tests/data/vhs_ntsc.flac" warm
+          echo "vhs-decode warm-up: $(( $(date +%s) - start )) s"
+          test -s warm.tbc || { echo "::error::vhs-decode warm-up wrote no warm.tbc"; exit 1; }
+          "$DEPLOY_PYTHON" -c 'import json, sys; n = len(json.load(open("warm.tbc.json")).get("fields") or []); print("warm.tbc.json fields:", n); sys.exit(0 if n > 0 else "vhs-decode warm-up wrote no fields")'
+
+          start=$(date +%s)
+          hifi-decode --pal -f 10 --threads 1 --overwrite \
+            "$GITHUB_WORKSPACE/tests/hifi_fixtures/VHS_PAL_HiFi_FM_RF_8-bit_10msps_5sec.flac" \
+            warm_hifi.flac
+          echo "hifi-decode warm-up: $(( $(date +%s) - start )) s"
+          test -s warm_hifi.flac || { echo "::error::hifi-decode warm-up wrote no warm_hifi.flac"; exit 1; }
+
+          cd "$RUNNER_TEMP"
+          rm -rf "$warm"
+          echo "warmed=true" >> "$GITHUB_OUTPUT"
+
       - name: Summary
         if: always()
         env:
           INSTALLED_VERSION: ${{ steps.install.outputs.version }}
           EXTRAS: ${{ steps.extras.outputs.extras }}
+          WARMED: ${{ steps.warm.outputs.warmed }}
         run: |
           set -euo pipefail
           {
@@ -710,5 +804,10 @@ jobs:
             echo
             echo "- version: \`${INSTALLED_VERSION:-n/a}\`"
             echo "- extras: \`${EXTRAS:-n/a}\`"
+            if [ "${WARMED:-}" = "true" ]; then
+              echo "- numba cache warmed (vhs-decode + hifi-decode)"
+            else
+              echo "- numba cache **not** warmed"
+            fi
             echo "- result: \`${{ job.status }}\`"
           } >> "$GITHUB_STEP_SUMMARY"
