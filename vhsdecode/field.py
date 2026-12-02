@@ -5,7 +5,6 @@ import lddecode.core as ldd
 import lddecode.utils as lddu
 from lddecode.utils import inrange
 from lddecode.utils import hz_to_output_array
-import matplotlib.pyplot as plt
 
 import vhsdecode.sync as sync
 import vhsdecode.formats as formats
@@ -1729,6 +1728,8 @@ class FieldShared:
         ) = FieldShared._refine_levels_from_vsync_numba(vsync, orig_sync, orig_blank)
 
         if self.rf.debug_plot and self.rf.debug_plot.is_plot_requested("vsync_levels"):
+            import matplotlib.pyplot as plt
+
             plt.figure(figsize=(11, 5))
             plt.plot(vsync, color='gray', alpha=0.3, label='Raw Signal')
 
