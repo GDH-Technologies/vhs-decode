@@ -41,6 +41,7 @@ from vhsdecode.hifi.utils import (
 from vhsdecode.hifi.format_scaling import (
     get_normalizer
 )
+from vhsdecode import lazy_imports
 
 import argparse
 from vhsdecode.cmdcommons import (
@@ -2425,6 +2426,7 @@ def launch_hosted_ui(argv=None, app=None):
         launch_args.insert(0, "--gui")
 
     args = parser.parse_args(launch_args)
+    lazy_imports.finish()
     decode_options, _ = build_decode_options_from_args(args)
     qt_app = app if app is not None else QApplication.instance()
     if qt_app is None:
@@ -2442,6 +2444,7 @@ def launch_hosted_ui(argv=None, app=None):
 
 def main(argv=None) -> int:
     args = parser.parse_args(argv)
+    lazy_imports.finish()
     decode_options, real_mode = build_decode_options_from_args(args)
     system = "PAL" if decode_options["standard"] == "p" else "NTSC"
 

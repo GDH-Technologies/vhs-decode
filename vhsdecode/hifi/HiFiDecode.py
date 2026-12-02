@@ -42,8 +42,6 @@ from vhsdecode.utils import firdes_lowpass, firdes_highpass, StackableMA
 from vhsdecode.hifi.TimeProgressBar import TimeProgressBar
 from vhsdecode.hifi.utils import DecoderSharedMemory, NumbaAudioArray
 
-import matplotlib.pyplot as plt
-
 from vhsdecode.hifi.constants import (
     AUDIO_MODE_STEREO_MS,
     AUDIO_MODE_DUAL_MONO,
@@ -185,6 +183,8 @@ def get_standard(
 
 from scipy.signal import chirp
 def plot_responses(*filters, n=2**20):
+    import matplotlib.pyplot as plt
+
     plt.figure()
 
     # time axis
@@ -2505,6 +2505,8 @@ class HiFiDecode:
         interpolated,
         headswitch_signal_rate,
     ):
+        import matplotlib.pyplot as plt
+
         fs = headswitch_signal_rate
         t = np.arange(0, len(audio)) / fs
         fft_signal = np.fft.fft(audio)

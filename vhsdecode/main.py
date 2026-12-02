@@ -33,6 +33,7 @@ from vhsdecode.cmdcommons import (
     test_output_file,
 )
 from vhsdecode.formats import TAPE_SPEEDS
+from vhsdecode import lazy_imports
 
 try:
     from vhsd_rust import check_debug
@@ -586,6 +587,7 @@ def main(args=None, use_gui=False):
     raw_args = list(args) if args is not None else sys.argv[1:]
     normalized_args = _normalize_ire0_adjust_args(raw_args)
     args = parser.parse_args(normalized_args)
+    lazy_imports.finish()
 
     try:
         filename, outname, firstframe, req_frames = get_basics(args)
