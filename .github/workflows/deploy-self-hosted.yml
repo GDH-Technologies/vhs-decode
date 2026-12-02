@@ -510,6 +510,22 @@ jobs:
           else
             target="${GITHUB_WORKSPACE}"
           fi
+          # pipx keeps a venv on the interpreter it was created with: on an existing venv,
+          # `install --force` ignores --python (pipx 1.18 commands/install.py: "--force reuses
+          # the environment, so --python does not switch it"). That left wm, wf1 and lws on
+          # 3.14 after DEPLOY_PYTHON moved to 3.15 (run 46902506167, 2026-12-02). When the
+          # venv's version differs, uninstall first, so the install below creates it on
+          # DEPLOY_PYTHON. The extras were already read from the old spec in the step above.
+          # The node has no vhs-decode until the install finishes, once per version change.
+          want="$("$DEPLOY_PYTHON" -c 'import sys; print("%d.%d" % sys.version_info[:2])')"
+          venv_py="$(pipx environment --value PIPX_LOCAL_VENVS)/vhs-decode/bin/python"
+          if [ -e "$venv_py" ] || [ -L "$venv_py" ]; then
+            have="$("$venv_py" -c 'import sys; print("%d.%d" % sys.version_info[:2])' 2>/dev/null || echo unknown)"
+            if [ "$have" != "$want" ]; then
+              echo "vhs-decode venv runs Python $have; uninstalling so it is recreated on $want"
+              pipx uninstall vhs-decode
+            fi
+          fi
           pipx install --force --python "$DEPLOY_PYTHON" "$target"
           version="$(pipx list --json | python3 -c 'import json,sys; d=json.load(sys.stdin); v=(d.get("venvs") or {}).get("vhs-decode") or {}; print(((v.get("metadata") or {}).get("main_package") or {}).get("package_version") or "unknown")')"
           echo "version=$version" >> "$GITHUB_OUTPUT"
@@ -638,6 +654,22 @@ jobs:
             target="${GITHUB_WORKSPACE}[${EXTRAS}]"
           else
             target="${GITHUB_WORKSPACE}"
+          fi
+          # pipx keeps a venv on the interpreter it was created with: on an existing venv,
+          # `install --force` ignores --python (pipx 1.18 commands/install.py: "--force reuses
+          # the environment, so --python does not switch it"). That left wm, wf1 and lws on
+          # 3.14 after DEPLOY_PYTHON moved to 3.15 (run 46902506167, 2026-12-02). When the
+          # venv's version differs, uninstall first, so the install below creates it on
+          # DEPLOY_PYTHON. The extras were already read from the old spec in the step above.
+          # The node has no vhs-decode until the install finishes, once per version change.
+          want="$("$DEPLOY_PYTHON" -c 'import sys; print("%d.%d" % sys.version_info[:2])')"
+          venv_py="$(pipx environment --value PIPX_LOCAL_VENVS)/vhs-decode/bin/python"
+          if [ -e "$venv_py" ] || [ -L "$venv_py" ]; then
+            have="$("$venv_py" -c 'import sys; print("%d.%d" % sys.version_info[:2])' 2>/dev/null || echo unknown)"
+            if [ "$have" != "$want" ]; then
+              echo "vhs-decode venv runs Python $have; uninstalling so it is recreated on $want"
+              pipx uninstall vhs-decode
+            fi
           fi
           pipx install --force --python "$DEPLOY_PYTHON" "$target"
           version="$(pipx list --json | python3 -c 'import json,sys; d=json.load(sys.stdin); v=(d.get("venvs") or {}).get("vhs-decode") or {}; print(((v.get("metadata") or {}).get("main_package") or {}).get("package_version") or "unknown")')"

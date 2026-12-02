@@ -226,6 +226,15 @@ tests the interpreter it deploys, and no node depends on what its own `python3` 
   `fatal error: 'Python.h' file not found`. That is how wm's deploy failed on 2026-12-02: its
   venv was half-converted to 3.15 by the F45 upgrade, pip ran on 3.14, and F45 installs no 3.14
   headers. The verify step's version check exists to catch that half-converted state.
+- **Changing `DEPLOY_PYTHON` uninstalls each node's venv once.** pipx keeps a venv on the
+  interpreter it was created with: on an existing venv, `install --force` ignores `--python`
+  (pipx 1.18: "--force reuses the environment, so --python does not switch it"). The first
+  deploy after the 3.15 move, run 46902506167, reinstalled wm, wf1 and lws on 3.14, and the
+  version check failed all three. The install step now runs the existing venv's own
+  `bin/python`, and when its version differs from `DEPLOY_PYTHON` (or it won't run), calls
+  `pipx uninstall vhs-decode` before installing. The extras are read in the step before, so
+  they survive. The cost: the node has no vhs-decode until that build finishes, and if the
+  build fails it has none at all until the next good deploy.
 - **`cuda13` installs nothing on 3.15.** cupy-cuda13x 14.2.0 has no cp315 wheel, and CuPy
   14.3 adds nvmath-python, which has none either
   ([NVIDIA/nvmath-python#72](https://github.com/NVIDIA/nvmath-python/issues/72)). The
