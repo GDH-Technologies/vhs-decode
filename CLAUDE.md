@@ -33,8 +33,8 @@ for general project documentation.
 ## Upstream syncs
 
 - Merges from oyvindln's `vhs_decode` follow the generic sync-fork procedure with this
-  repo's profile at `.claude/skills/sync-upstream/SKILL.md`. That file is local-only
-  (`.claude/` is untracked here), so it exists on wm only.
+  repo's profile at `.claude/skills/sync-upstream/SKILL.md` (tracked; the rest of `.claude/`
+  stays local, so a new file there needs `git add -f`).
 - **The `.tbc.db` DDL lives in `lddecode/tbc_db.py` (`SCHEMA_SQL`)**, not in
   `LDdecode.create_db_schema`. Upstream still edits its inline copy there, so each such
   edit conflicts with the fork's deletion. Port it into `SCHEMA_SQL` *and*
