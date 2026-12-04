@@ -7,6 +7,7 @@ allowed-tools:
   - Bash(git log *)
   - Bash(git diff *)
   - Bash(git merge *)
+  - Bash(git branch -m *)
   - Bash(git status *)
   - Bash(git show *)
   - Bash(git ls-remote *)
@@ -27,7 +28,7 @@ nothing under `.claude/` is tracked in this repo, so it never goes into a PR.
 | Remotes | Identify by URL, never by name: names can differ per host. On wm (renamed 2026-11-26) and lws: `origin` = GDH-Technologies/vhs-decode (the fork, the only push target); `upstream` = oyvindln/vhs-decode (the sync source). wm also has `happycube` = happycube/ld-decode (oyvindln merges it into `vhs_decode` himself; never a direct sync source; never push). wf1 and air0 may still carry an extra `fork` remote = GDH |
 | Base | `origin/main` (the fork's GitHub default branch is `main`; `origin/vhs_decode` is a stale mirror, ignore it) |
 | Default target | oyvindln's newest plain release tag (`git ls-remote --tags upstream`). He tags rarely, so the usual target is `upstream/vhs_decode`. `v0.5`/`v0.6`/`v0.7` are ancient ld-decode tags that sort above `v0.4.0`: read the preflight's "release at merge-base" line, never a version sort |
-| Worktree | `EnterWorktree` name `chore/merge-upstream-YYYY-MM-DD`: the `worktrees@gdh` plugin bases it on `origin/main` under `.claude/worktrees/chore+merge-upstream-YYYY-MM-DD`. A hand-run `git worktree add` is denied by the managed policy. Then run `git submodule update --init --depth 1 tests/data` inside it (~300 MB; without it six unit tests fail with FileNotFoundError). Check `git status --short --branch` and `git merge-base --is-ancestor origin/main HEAD` |
+| Worktree | `EnterWorktree` name `merge-upstream-YYYY-MM-DD`: Claude Code's native worktree, under `.claude/worktrees/merge-upstream-YYYY-MM-DD` on branch `worktree-merge-upstream-YYYY-MM-DD`, based on `origin/main`. Rename the branch first: `git branch -m chore/merge-upstream-YYYY-MM-DD`. Then run `git submodule update --init --depth 1 tests/data` inside it (~300 MB; without it six unit tests fail with FileNotFoundError). Check `git status --short --branch` and `git merge-base --is-ancestor origin/main HEAD` |
 | Upstream-owned | The 15 inherited `.github/workflows/*.yml` (byte-identical to upstream, disabled by repo setting, see `.github/GDH_SELFHOSTED_CI.md`), `flake.nix`, `cmake_modules/*`, `ld-*` root scripts, `lddecode/ac3rf.py`, `lddecode/start_finder.py`, `lddecode/compress.py`, `lddecode/cut.py`, `lddecode/lds.py`, `tests/test_*.py` |
 | Fork-only | `.claude/*`, `CLAUDE.md`, `UPSTREAM_SUBMISSION.md`, `.github/GDH_SELFHOSTED_CI.md`, `.github/workflows/deploy-self-hosted.yml`, `.github/workflows/gdh-version-bump.yml`, `scripts/gdh_version.py`, `lddecode/tbc_db.py`, `lddecode/decoder_events.py`, `lddecode/picture_metrics.py`, `vhsdecode/gpu_backend.py`, `vhsdecode/lazy_imports.py`, `vhs_scripts/benchmark_gpu_phase1.py`, `docs/user-guide/gpu-decoding.md`, and the fork's `tests/unit/test_{decoder_events,field_numbering,flac_frame_count,gpu_backend,input_format,lazy_imports,picture_metrics,setup_compiler_selection,sosfiltfilt_fallback,tbc_db_*,version_flag}.py`. A conflict in one of these is a leak |
 | Agent files | Constraints live in the tracked root `CLAUDE.md` (not `.claude/CLAUDE.md`). Mirror new upstream always/never rules there, in the sync PR |
