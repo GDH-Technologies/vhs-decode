@@ -1,0 +1,23 @@
+# Repo facts for the gdh-claude plugins: only what can't be discovered. Keys:
+# plugins/gdh-github/README.md in GDH-Technologies/gdh-claude.
+
+[github]
+# Suggested `Area:` names for PR titles (/gdh-github:open-pr).
+pr_areas = [
+  "vhs-decode",
+  "hifi-decode",
+  "cvbs-decode",
+  "decode-launcher",
+  "Chroma",
+  "Decode metadata",
+  "Field numbering",
+  "Input formats",
+  "Rust",
+  "GPU",
+  "Tests",
+  "CI",
+  "Deploy",
+  "Release",
+  "Upstream sync",
+  "Claude config",
+]
