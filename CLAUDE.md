@@ -322,6 +322,41 @@ start of field"*, an empty `.tbc`, and **exit status 0**.
   only reliable success signal for fleet tooling is a non-empty `.tbc` whose field
   count matches the metadata — not the exit status.
 
+## Luma deemphasis switches (`--sd`, `--nld`): measured verdicts
+
+Measured 2026-12-24 on NTSC VHS with the 0.4.0 fork build. Faces were the criterion: facial
+detail outranks grain, because grain can be reduced after the decode and detail lost in the
+decode needs a re-decode.
+
+| Tape speed | Sub deemphasis (`--sd`) | `--nld` |
+| --- | --- | --- |
+| SP | leave off (the default) | not measured |
+| LP | leave on (the default); `--sd` adds nothing | leave off |
+| EP / SLP | on by default with LP's settings; not measured | not measured |
+
+- **The two are separate filters.** `--nld` (`_db_deemphasis` in `vhsdecode/process.py`)
+  high-passes the luma, clips it and subtracts it. `--sd` is the amplitude-dependent sub
+  deemphasis. Its VHS default and strength come from `tape_speed` in
+  `fill_rfparams_vhs_shared` (`vhsdecode/format_defs/vhs.py`): off for SP, on for the
+  slower speeds.
+- **`--sd` can only turn the filter on.** On LP its output is byte-identical to the default.
+  To turn the filter off, pass `--params_file` with
+  `{"rf_params": {"use_sub_deemphasis": false}}` (checked on LP: the output changes).
+- **SP, `--sd` against the default** (7 faces, 5 clips): repeatable detail -3 to -9 %, noise
+  -8 to -16 %. By eye, slight skin smoothing and no gain in the features. Not worth a
+  digitization-toolkit option.
+- **LP, sub deemphasis on against off** (10 faces, 6 clips, one tape; medians): detail -24 %,
+  noise -34 %, detail-to-noise 1.28 -> 1.46. Off looks crisper at first, but with more grain
+  and bright outlines around heads. The likely reason is that LP recording boosts this
+  detail and the filter undoes it; that is an inference, not something measured.
+- **LP, `--nld` on top of the default** (same faces): detail -5 %, noise -3 %,
+  detail-to-noise 1.46 -> 1.42. Worse on 8 faces, level on 2, better on none. Hair and skin
+  texture are visibly flatter.
+- **Limits:** 30-frame clips judged as luma stills. Motion, chroma, PAL and finished exports
+  were not judged. "Detail" is the horizontal high-pass content that repeats between
+  same-parity fields one frame apart, and "noise" is what does not repeat. LP frame pairs
+  were aligned for camera motion first; SP pairs were not, so do not compare the two sets.
+
 ## Interface contracts with digitization-toolkit
 
 The org's digitization-toolkit drives these CLIs on the capture fleet. Breaking any of
