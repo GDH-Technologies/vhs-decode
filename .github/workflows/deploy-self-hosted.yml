@@ -523,12 +523,22 @@ jobs:
           # venv's version differs, uninstall first, so the install below creates it on
           # DEPLOY_PYTHON. The extras were already read from the old spec in the step above.
           # The node has no vhs-decode until the install finishes, once per version change.
+          #
+          # The same goes for a record without `preinstall_packages`, which some older pipx
+          # versions left out. pipx 1.21 refuses to `install --force` over one ("this record
+          # has no preinstall history") and has no install flag to override it. That failed
+          # every node on 2026-12-15 and 2026-12-28 (runs 49478557744, 52431803927). A fresh
+          # install writes the field, so this fires once per node.
           want="$("$DEPLOY_PYTHON" -c 'import sys; print("%d.%d" % sys.version_info[:2])')"
-          venv_py="$(pipx environment --value PIPX_LOCAL_VENVS)/vhs-decode/bin/python"
+          venv="$(pipx environment --value PIPX_LOCAL_VENVS)/vhs-decode"
+          venv_py="$venv/bin/python"
           if [ -e "$venv_py" ] || [ -L "$venv_py" ]; then
             have="$("$venv_py" -c 'import sys; print("%d.%d" % sys.version_info[:2])' 2>/dev/null || echo unknown)"
             if [ "$have" != "$want" ]; then
               echo "vhs-decode venv runs Python $have; uninstalling so it is recreated on $want"
+              pipx uninstall vhs-decode
+            elif ! "$DEPLOY_PYTHON" -c 'import json,sys; sys.exit(json.load(open(sys.argv[1]))["main_package"].get("preinstall_packages") is None)' "$venv/pipx_metadata.json"; then
+              echo "vhs-decode's pipx record has no preinstall history; uninstalling so it is recreated"
               pipx uninstall vhs-decode
             fi
           fi
@@ -721,12 +731,22 @@ jobs:
           # venv's version differs, uninstall first, so the install below creates it on
           # DEPLOY_PYTHON. The extras were already read from the old spec in the step above.
           # The node has no vhs-decode until the install finishes, once per version change.
+          #
+          # The same goes for a record without `preinstall_packages`, which some older pipx
+          # versions left out. pipx 1.21 refuses to `install --force` over one ("this record
+          # has no preinstall history") and has no install flag to override it. That failed
+          # every node on 2026-12-15 and 2026-12-28 (runs 49478557744, 52431803927). A fresh
+          # install writes the field, so this fires once per node.
           want="$("$DEPLOY_PYTHON" -c 'import sys; print("%d.%d" % sys.version_info[:2])')"
-          venv_py="$(pipx environment --value PIPX_LOCAL_VENVS)/vhs-decode/bin/python"
+          venv="$(pipx environment --value PIPX_LOCAL_VENVS)/vhs-decode"
+          venv_py="$venv/bin/python"
           if [ -e "$venv_py" ] || [ -L "$venv_py" ]; then
             have="$("$venv_py" -c 'import sys; print("%d.%d" % sys.version_info[:2])' 2>/dev/null || echo unknown)"
             if [ "$have" != "$want" ]; then
               echo "vhs-decode venv runs Python $have; uninstalling so it is recreated on $want"
+              pipx uninstall vhs-decode
+            elif ! "$DEPLOY_PYTHON" -c 'import json,sys; sys.exit(json.load(open(sys.argv[1]))["main_package"].get("preinstall_packages") is None)' "$venv/pipx_metadata.json"; then
+              echo "vhs-decode's pipx record has no preinstall history; uninstalling so it is recreated"
               pipx uninstall vhs-decode
             fi
           fi
