@@ -261,6 +261,15 @@ tests the interpreter it deploys, and no node depends on what its own `python3` 
   `pipx uninstall vhs-decode` before installing. The extras are read in the step before, so
   they survive. The cost: the node has no vhs-decode until that build finishes, and if the
   build fails it has none at all until the next good deploy.
+- **A pipx record without `preinstall_packages` is repaired once.** pipx 1.21.5 refuses
+  `install --force` over one ("this record has no preinstall history"), and `install` has no
+  flag to override it. The records the fleet got on 2026-12-02 lacked the field, so once a
+  newer pipx reached them, every deploy failed at the install step (runs 49478557744 and
+  52431803927) and the nodes stayed on the 2026-12-02 build. When the field is missing, the step
+  first runs `pipx reinstall --assume-no-preinstalls`, which writes it and restores the old
+  install if the build fails, so the node is not left without vhs-decode. The normal
+  `install --force` follows, because `reinstall` rebuilds the recorded spec, not the new one.
+  That is two builds, once per node.
 - **`cuda13` installs nothing on 3.15.** cupy-cuda13x 14.2.0 has no cp315 wheel, and CuPy
   14.3 adds nvmath-python, which has none either
   ([NVIDIA/nvmath-python#72](https://github.com/NVIDIA/nvmath-python/issues/72)). The

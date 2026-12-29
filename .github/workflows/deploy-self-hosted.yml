@@ -523,13 +523,25 @@ jobs:
           # venv's version differs, uninstall first, so the install below creates it on
           # DEPLOY_PYTHON. The extras were already read from the old spec in the step above.
           # The node has no vhs-decode until the install finishes, once per version change.
+          #
+          # A record without `preinstall_packages`, which some older pipx versions left out,
+          # needs a repair first. pipx 1.21.5 refuses to `install --force` over one ("this
+          # record has no preinstall history"), which failed every deploy on 2026-12-15 and
+          # 2026-12-28 (runs 49478557744, 52431803927). `reinstall --assume-no-preinstalls`
+          # writes the field, and restores the old install if the build fails. This workflow
+          # never passes --preinstall, so the assumption holds. It rebuilds the recorded spec,
+          # so the install below still has to run. That is two builds, once per node.
           want="$("$DEPLOY_PYTHON" -c 'import sys; print("%d.%d" % sys.version_info[:2])')"
-          venv_py="$(pipx environment --value PIPX_LOCAL_VENVS)/vhs-decode/bin/python"
+          venv="$(pipx environment --value PIPX_LOCAL_VENVS)/vhs-decode"
+          venv_py="$venv/bin/python"
           if [ -e "$venv_py" ] || [ -L "$venv_py" ]; then
             have="$("$venv_py" -c 'import sys; print("%d.%d" % sys.version_info[:2])' 2>/dev/null || echo unknown)"
             if [ "$have" != "$want" ]; then
               echo "vhs-decode venv runs Python $have; uninstalling so it is recreated on $want"
               pipx uninstall vhs-decode
+            elif ! "$DEPLOY_PYTHON" -c 'import json,sys; sys.exit(json.load(open(sys.argv[1]))["main_package"].get("preinstall_packages") is None)' "$venv/pipx_metadata.json"; then
+              echo "vhs-decode's pipx record has no preinstall history; reinstalling to add it"
+              pipx reinstall --assume-no-preinstalls --python "$DEPLOY_PYTHON" vhs-decode
             fi
           fi
           pipx install --force --python "$DEPLOY_PYTHON" "$target"
@@ -721,13 +733,25 @@ jobs:
           # venv's version differs, uninstall first, so the install below creates it on
           # DEPLOY_PYTHON. The extras were already read from the old spec in the step above.
           # The node has no vhs-decode until the install finishes, once per version change.
+          #
+          # A record without `preinstall_packages`, which some older pipx versions left out,
+          # needs a repair first. pipx 1.21.5 refuses to `install --force` over one ("this
+          # record has no preinstall history"), which failed every deploy on 2026-12-15 and
+          # 2026-12-28 (runs 49478557744, 52431803927). `reinstall --assume-no-preinstalls`
+          # writes the field, and restores the old install if the build fails. This workflow
+          # never passes --preinstall, so the assumption holds. It rebuilds the recorded spec,
+          # so the install below still has to run. That is two builds, once per node.
           want="$("$DEPLOY_PYTHON" -c 'import sys; print("%d.%d" % sys.version_info[:2])')"
-          venv_py="$(pipx environment --value PIPX_LOCAL_VENVS)/vhs-decode/bin/python"
+          venv="$(pipx environment --value PIPX_LOCAL_VENVS)/vhs-decode"
+          venv_py="$venv/bin/python"
           if [ -e "$venv_py" ] || [ -L "$venv_py" ]; then
             have="$("$venv_py" -c 'import sys; print("%d.%d" % sys.version_info[:2])' 2>/dev/null || echo unknown)"
             if [ "$have" != "$want" ]; then
               echo "vhs-decode venv runs Python $have; uninstalling so it is recreated on $want"
               pipx uninstall vhs-decode
+            elif ! "$DEPLOY_PYTHON" -c 'import json,sys; sys.exit(json.load(open(sys.argv[1]))["main_package"].get("preinstall_packages") is None)' "$venv/pipx_metadata.json"; then
+              echo "vhs-decode's pipx record has no preinstall history; reinstalling to add it"
+              pipx reinstall --assume-no-preinstalls --python "$DEPLOY_PYTHON" vhs-decode
             fi
           fi
           pipx install --force --python "$DEPLOY_PYTHON" "$target"
