@@ -270,6 +270,11 @@ tests the interpreter it deploys, and no node depends on what its own `python3` 
   install if the build fails, so the node is not left without vhs-decode. The normal
   `install --force` follows, because `reinstall` rebuilds the recorded spec, not the new one.
   That is two builds, once per node.
+- **A broken neighbour package must not fail the deploy.** `pipx list` exits 1 when any package
+  on the node has a missing interpreter, which a Fedora upgrade causes by removing the old
+  Python. On 2026-12-28 that failed `lws` after a good install, because of `py-spy` (run
+  52444035161). The install step now reads the version from vhs-decode's own
+  `pipx_metadata.json`. The extras lookup still uses `pipx list`, but ignores its exit status.
 - **`cuda13` installs nothing on 3.15.** cupy-cuda13x 14.2.0 has no cp315 wheel, and CuPy
   14.3 adds nvmath-python, which has none either
   ([NVIDIA/nvmath-python#72](https://github.com/NVIDIA/nvmath-python/issues/72)). The

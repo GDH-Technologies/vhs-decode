@@ -545,7 +545,10 @@ jobs:
             fi
           fi
           pipx install --force --python "$DEPLOY_PYTHON" "$target"
-          version="$(pipx list --json | python3 -c 'import json,sys; d=json.load(sys.stdin); v=(d.get("venvs") or {}).get("vhs-decode") or {}; print(((v.get("metadata") or {}).get("main_package") or {}).get("package_version") or "unknown")')"
+          # Read vhs-decode's own record, not `pipx list`: that exits 1 when any other package on
+          # the node is broken. On 2026-12-28 a py-spy left on a removed Python 3.14 failed lws
+          # here, after a good install, and skipped the checks below (run 52444035161).
+          version="$("$DEPLOY_PYTHON" -c 'import json,sys; print(json.load(open(sys.argv[1]))["main_package"]["package_version"])' "$venv/pipx_metadata.json")"
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "installed vhs_decode $version on ${{ matrix.host }}"
 
@@ -755,7 +758,10 @@ jobs:
             fi
           fi
           pipx install --force --python "$DEPLOY_PYTHON" "$target"
-          version="$(pipx list --json | python3 -c 'import json,sys; d=json.load(sys.stdin); v=(d.get("venvs") or {}).get("vhs-decode") or {}; print(((v.get("metadata") or {}).get("main_package") or {}).get("package_version") or "unknown")')"
+          # Read vhs-decode's own record, not `pipx list`: that exits 1 when any other package on
+          # the node is broken. On 2026-12-28 a py-spy left on a removed Python 3.14 failed lws
+          # here, after a good install, and skipped the checks below (run 52444035161).
+          version="$("$DEPLOY_PYTHON" -c 'import json,sys; print(json.load(open(sys.argv[1]))["main_package"]["package_version"])' "$venv/pipx_metadata.json")"
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "installed vhs_decode $version on ${{ matrix.host }}"
 
