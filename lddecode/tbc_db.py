@@ -321,9 +321,10 @@ def db_system_value(system):
 
     The legacy JSON metadata spells PAL-M with a hyphen, but the SQLite
     schema CHECK only admits 'PAL_M'; writing the JSON spelling raises an
-    IntegrityError mid-decode.
+    IntegrityError mid-decode. SECAM and MESECAM are stored as the 625-line
+    parent they are timed as; the JSON carries the real system.
     """
-    return "PAL_M" if system == "PAL-M" else system
+    return {"PAL-M": "PAL_M", "SECAM": "PAL", "MESECAM": "PAL"}.get(system, system)
 
 
 class ResumeError(ValueError):
