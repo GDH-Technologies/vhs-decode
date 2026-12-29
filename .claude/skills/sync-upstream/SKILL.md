@@ -12,14 +12,14 @@ allowed-tools:
   - Bash(git show *)
   - Bash(git ls-remote *)
   - Bash(gdh-sync-preflight *)
-  - mcp__plugin_github_github__create_pull_request
+  - mcp__plugin_gdh-github_github__create_pull_request
 ---
 
 # vhs-decode: syncing with oyvindln/vhs-decode
 
 The procedure is the generic **sync-fork** skill (`/gdh-skills:sync-fork`, from gdh-claude).
-Load it and follow it. This file is the repo profile it asks for. It is local-only:
-nothing under `.claude/` is tracked in this repo, so it never goes into a PR.
+Load it and follow it. This file is the repo profile it asks for. It is tracked (with
+`.claude/gdh.toml`; the rest of `.claude/` is local), so update it in the sync PR.
 
 ## Profile
 
@@ -27,18 +27,18 @@ nothing under `.claude/` is tracked in this repo, so it never goes into a PR.
 | --- | --- |
 | Remotes | Identify by URL, never by name: names can differ per host. On wm (renamed 2026-11-26) and lws: `origin` = GDH-Technologies/vhs-decode (the fork, the only push target); `upstream` = oyvindln/vhs-decode (the sync source). wm also has `happycube` = happycube/ld-decode (oyvindln merges it into `vhs_decode` himself; never a direct sync source; never push). wf1 and air0 may still carry an extra `fork` remote = GDH |
 | Base | `origin/main` (the fork's GitHub default branch is `main`; `origin/vhs_decode` is a stale mirror, ignore it) |
-| Default target | oyvindln's newest plain release tag (`git ls-remote --tags upstream`). He tags rarely, so the usual target is `upstream/vhs_decode`. `v0.5`/`v0.6`/`v0.7` are ancient ld-decode tags that sort above `v0.4.0`: read the preflight's "release at merge-base" line, never a version sort |
+| Default target | oyvindln's newest plain release tag (`git ls-remote --tags upstream`). He tags rarely, so the usual target is `upstream/vhs_decode`, or a nightly when Reece names one (see Nightlies). `v0.5`/`v0.6`/`v0.7` are ancient ld-decode tags that sort above `v0.4.0`: read the preflight's "release at merge-base" line, never a version sort |
 | Worktree | `EnterWorktree` name `merge-upstream-YYYY-MM-DD`: Claude Code's native worktree, under `.claude/worktrees/merge-upstream-YYYY-MM-DD` on branch `worktree-merge-upstream-YYYY-MM-DD`, based on `origin/main`. Rename the branch first: `git branch -m chore/merge-upstream-YYYY-MM-DD`. Then run `git submodule update --init --depth 1 tests/data` inside it (~300 MB; without it six unit tests fail with FileNotFoundError). Check `git status --short --branch` and `git merge-base --is-ancestor origin/main HEAD` |
 | Upstream-owned | The 15 inherited `.github/workflows/*.yml` (byte-identical to upstream, disabled by repo setting, see `.github/GDH_SELFHOSTED_CI.md`), `flake.nix`, `cmake_modules/*`, `ld-*` root scripts, `lddecode/ac3rf.py`, `lddecode/start_finder.py`, `lddecode/compress.py`, `lddecode/cut.py`, `lddecode/lds.py`, `tests/test_*.py` |
-| Fork-only | `.claude/*`, `CLAUDE.md`, `UPSTREAM_SUBMISSION.md`, `.github/GDH_SELFHOSTED_CI.md`, `.github/workflows/deploy-self-hosted.yml`, `.github/workflows/gdh-version-bump.yml`, `scripts/gdh_version.py`, `lddecode/tbc_db.py`, `lddecode/decoder_events.py`, `lddecode/picture_metrics.py`, `vhsdecode/gpu_backend.py`, `vhsdecode/lazy_imports.py`, `vhs_scripts/benchmark_gpu_phase1.py`, `docs/user-guide/gpu-decoding.md`, and the fork's `tests/unit/test_{decoder_events,field_numbering,flac_frame_count,gpu_backend,input_format,lazy_imports,picture_metrics,setup_compiler_selection,sosfiltfilt_fallback,tbc_db_*,version_flag}.py`. A conflict in one of these is a leak |
+| Fork-only | `.claude/*`, `CLAUDE.md`, `UPSTREAM_SUBMISSION.md`, `.github/GDH_SELFHOSTED_CI.md`, `.github/workflows/deploy-self-hosted.yml`, `.github/workflows/gdh-version-bump.yml`, `scripts/gdh_version.py`, `lddecode/tbc_db.py`, `lddecode/decoder_events.py`, `lddecode/picture_metrics.py`, `vhsdecode/gpu_backend.py`, `vhsdecode/lazy_imports.py`, `scripts/benchmark_gpu_phase1.py`, `docs/user-guide/gpu-decoding.md`, and the fork's `tests/unit/test_{decoder_events,field_numbering,flac_frame_count,gpu_backend,input_format,lazy_imports,picture_metrics,setup_compiler_selection,sosfiltfilt_fallback,tbc_db_*,version_flag}.py`. A conflict in one of these is a leak |
 | Agent files | Constraints live in the tracked root `CLAUDE.md` (not `.claude/CLAUDE.md`). Mirror new upstream always/never rules there, in the sync PR |
-| PR | `/github:open-pr` (GitHub MCP `create_pull_request`, draft), repo `GDH-Technologies/vhs-decode`, base `main`; the `github@gdh` plugin's hook appends the provenance footer. No kind labels exist and past PRs carry none; the title is Conventional-Commit style. Label each follow-on commit fork-only or upstream-bound in its message and in the PR body |
+| PR | `/gdh-github:open-pr` (GitHub MCP `create_pull_request`, ready when finished), repo `GDH-Technologies/vhs-decode`, base `main`; the `gdh-github@gdh` plugin's hook appends the provenance footer. No kind labels exist and past PRs carry none; the title is `Upstream sync: <summary>`. Label each follow-on commit fork-only or upstream-bound in its message and in the PR body |
 
 Preflight (wm and lws remote names):
 
 ```bash
 gdh-sync-preflight --base origin/main --target <ref> --upstream upstream \
-  --watch '.github/*' --watch 'pyproject.toml' --watch 'setup.py' --watch '*.md' --watch 'docs/*' \
+  --watch '.github/*' --watch 'pyproject.toml' --watch 'setup.py' --watch 'MANIFEST.in' --watch '*.md' --watch 'docs/*' \
   --watch 'tests/*' --watch 'AGENTS.md' \
   --invariant 'pyproject.toml' --invariant 'setup.py' --invariant 'lddecode/utils.py' \
   --invariant 'lddecode/core.py' --invariant 'lddecode/__init__.py' --invariant 'lddecode/main.py' \
@@ -48,11 +48,28 @@ gdh-sync-preflight --base origin/main --target <ref> --upstream upstream \
   --fork-only '.github/workflows/gdh-version-bump.yml' --fork-only 'scripts/gdh_version.py' \
   --fork-only 'lddecode/tbc_db.py' --fork-only 'lddecode/decoder_events.py' \
   --fork-only 'lddecode/picture_metrics.py' --fork-only 'vhsdecode/gpu_backend.py' \
-  --fork-only 'vhsdecode/lazy_imports.py'
+  --fork-only 'vhsdecode/lazy_imports.py' --fork-only 'scripts/benchmark_gpu_phase1.py'
 ```
 
 Fetch with `git fetch --no-tags upstream`. The fork carries upstream's 53 tags already (pushed
 2026-08-31 so CI can version); never push new upstream tags to it without Reece asking.
+
+## Nightlies
+
+Upstream publishes pre-releases tagged `nightly-YYYY-MM-DD`. Each one is a commit on
+`vhs_decode`, so merging one is a branch sync pinned to that commit.
+
+- Take the commit from upstream and merge the SHA, not the name:
+  `git ls-remote --tags upstream nightly-YYYY-MM-DD`. The fork has its own nightly tags
+  (`2026-09-04`, `-06` and `-08`, on GDH commits), and upstream deletes and recreates a
+  nightly that builds twice in one day.
+- Compare the SHA with `git ls-remote --heads upstream vhs_decode`. If the branch is past it,
+  ask Reece which to take.
+- The release notes only cover the change since the previous nightly. Take the commit list from
+  the preflight.
+- The version doesn't move: `scripts/gdh_version.py` and `pyproject.toml` both skip `nightly-*`.
+  Never push a nightly tag to the fork.
+- Name the nightly and its SHA in the merge message and the PR, and say it is a pre-release.
 
 ## Invariants: where the fork's side wins, or both sides are kept
 
@@ -112,11 +129,11 @@ Fetch with `git fetch --no-tags upstream`. The fork carries upstream's 53 tags a
 
 ## Verification (quote every number)
 
-From the worktree root, with a scratch venv (`<venv>` in the scratchpad):
+From the worktree root, with a scratch venv (`<venv>` in the git-ignored `python-build/`; `/tmp` is RAM on wm):
 
 ```bash
 git submodule update --init --depth 1 tests/data
-python3 -m venv <venv> && <venv>/bin/python -m pip install "<worktree>[test]"   # regular install: builds vhsd_rust
+python3.15 -m venv <venv> && <venv>/bin/python -m pip install "<worktree>[test]"   # regular install: builds vhsd_rust
 cd /tmp && <venv>/bin/python -c "import vhsdecode.rust_utils as r; print(r._HAS_VHSD_RUST)"   # True
 cd /tmp && PATH=<venv>/bin:$PATH GITHUB_WORKSPACE=<worktree> <worktree>/tests/run_unit.sh   # what CI runs
 cd /tmp && <venv>/bin/python -m pytest <worktree>/tests/test_*.py -q   # upstream's tests; CI does not run them
@@ -160,6 +177,7 @@ Rows dated before 2026-11-26 use wm's old remote names: `origin` = oyvindln, `fo
 
 | Sync | Conflicts |
 | --- | --- |
+| 2026-12-28, `nightly-2026-12-08` `15e480ac`, 8 commits (merge `61f347ac`) | None. Silent clashes: `MANIFEST.in` lost `prune vhs_scripts` (took upstream's; the fork's GPU benchmark moved to `scripts/`), and the JSON `system` gained values the `.tbc.db` CHECK rejects (`db_system_value`, pinned by `tests/unit/test_tbc_db_metadata.py`). Tests: unit 241 passed / 11 skipped; upstream `tests/test_*.py` 103 passed; Recital 200 frames bit-identical |
 | 2026-11-11, `origin/vhs_decode` `f01cf4e3`, 77 commits (merge `d2a51fda`, PR #23) | `lddecode/utils.py` (ffmpeg block: took upstream's, now weak itself; s8 reader: took upstream's int16 x 256, Reece's call; dead duplicate `.s8` branch removed), `pyproject.toml` (setuptools>=77 + the fork's scm pin), `vhsdecode/process.py` (`_db_chroma` ported to `chroma_block_filter`/`FVideoBurstF`), `vhsdecode/hifi/main.py` (UI-task cleanup, then the zero-peak guard), `vhsdecode/decode_launcher.py` (Qt identity: upstream's call, then follow-on 1ebdea7c for per-app ids, Reece's call), `README.md`. Silent: upstream's `apply_app_identity` also hit the hifi GUI; producer- and consumer-side JSONDumper None guards (both kept). Tests: unit 229 passed / 11 skipped; upstream `tests/test_*.py` 103 passed; Recital 200 frames: metadata identical, luma identical except one field where the AGC step lands a frame earlier, chroma shifted about 157 ns (upstream's NTSC group-delay fix) |
 | 2026-09-15, `origin/vhs_decode` `f75bbfe9`, 32 commits (merge `acefef62`, PR #19) | `lddecode/core.py`: imports (`ac3_pipe` → `ac3rf`), `create_db_schema` (upstream's `ac3_symbols` vs the fork's move to `SCHEMA_SQL`), `writeout` (seqNo copy vs `ac3Symbols`); `lddecode/utils.py` (the s8 reader next to the identical `frombuffer` fix). Silent clashes: `ac3_symbols` INSERT (ported to `SCHEMA_SQL` + `migrate_schema`), static_ffmpeg non-weak (restored `weak=True`). Tests: unit 165 passed / 12 skipped; upstream `tests/test_*.py` 96 passed; Recital 200 frames bit-identical |
 | 2026-09-03, `b6cafaea` (PR #13, via `upstream-decode-resume`) | by hand, before this skill existed |
