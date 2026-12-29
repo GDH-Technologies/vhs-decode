@@ -20,6 +20,12 @@ def test_plain_systems_pass_through():
     assert db_system_value("PAL_M") == "PAL_M"
 
 
+def test_secam_family_is_stored_as_pal():
+    # The JSON names the real system; the schema CHECK has no SECAM value.
+    assert db_system_value("SECAM") == "PAL"
+    assert db_system_value("MESECAM") == "PAL"
+
+
 def test_decoder_constants_match_the_schema_check_vocabulary():
     # capture.decoder CHECK (decoder IN ('ld-decode','vhs-decode')) --
     # decode-orc selects its pipeline from this column.
