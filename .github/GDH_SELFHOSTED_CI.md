@@ -261,10 +261,10 @@ tests the interpreter it deploys, and no node depends on what its own `python3` 
   `pipx uninstall vhs-decode` before installing. The extras are read in the step before, so
   they survive. The cost: the node has no vhs-decode until that build finishes, and if the
   build fails it has none at all until the next good deploy.
-- **A pipx record without `preinstall_packages` is uninstalled once too.** pipx 1.21 refuses
+- **A pipx record without `preinstall_packages` is uninstalled once too.** pipx 1.21.5 refuses
   `install --force` over one ("this record has no preinstall history"), and `install` has no
-  flag to override it. The records the fleet got on 2026-12-02 lacked the field, so once F45
-  shipped pipx 1.21, every deploy failed at the install step (runs 49478557744 and
+  flag to override it. The records the fleet got on 2026-12-02 lacked the field, so once a
+  newer pipx reached them, every deploy failed at the install step (runs 49478557744 and
   52431803927) and the nodes stayed on the 2026-12-02 build. The step now checks for the field
   and recreates the venv when it is missing, at the same cost as above. The new record has it.
 - **`cuda13` installs nothing on 3.15.** cupy-cuda13x 14.2.0 has no cp315 wheel, and CuPy
