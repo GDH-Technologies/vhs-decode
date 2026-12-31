@@ -1,0 +1,19 @@
+# Build tools for the GDH hosted workflows (gdh-checks.yml, gdh-release.yml).
+#
+# The org allows only GitHub's own actions, so these are installed with pip, from
+# the hash-locked gdh-ci-requirements.txt beside this file. After changing a line
+# here, write the lock again from the repo root:
+#
+#   uv pip compile .github/gdh-ci-requirements.in --universal --python-version 3.15 \
+#       --generate-hashes -o .github/gdh-ci-requirements.txt
+#
+# See .github/GDH_HOSTED_CI.md.
+
+# Builds the release wheels (what upstream's push_pypi.yml uses as an action).
+cibuildwheel==4.4.0
+# Writes the release's requirements files and installs them in the install check.
+# Held to the fleet's 0.13 series.
+uv>=0.13.9,<0.14
+# Lints our two workflow files.
+actionlint-py==1.7.12.25
+shellcheck-py==0.12.0.1

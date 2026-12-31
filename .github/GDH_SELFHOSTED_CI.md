@@ -2,6 +2,9 @@
 
 Fork-local notes for `GDH-Technologies/vhs-decode`. None of this exists upstream.
 
+Since 2026-12-30 the fork also has checks and a release workflow on GitHub's own runners:
+see `GDH_HOSTED_CI.md`. This file covers only the workflow that runs on our machines.
+
 ## What runs, and where
 
 All CI for this fork runs on the org's own capture fleet, via

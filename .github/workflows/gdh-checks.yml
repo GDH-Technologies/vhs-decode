@@ -1,0 +1,473 @@
+# Hosted checks for GDH-Technologies/vhs-decode. Fork-only; see .github/GDH_HOSTED_CI.md.
+#
+# Every job here runs on GitHub's runners. This repo is public, so those minutes are free,
+# and a pull request from a fork gets a read-only token and no secrets: no same-repo guard
+# is needed, unlike deploy-self-hosted.yml. Never add a self-hosted runner to this file.
+#
+# It builds what a release carries and then installs it the way a fleet host does:
+#
+#   lint          -- actionlint and the action lockfile, over our two workflow files
+#   wheels        -- one CPython 3.15 wheel for Linux x86_64 and one for macOS arm64
+#   requirements  -- the hash-locked requirements files (scripts/gdh_release_requirements.py)
+#   install       -- a fresh uv environment from those files and the wheel, as the toolkit's
+#                    scripts/deploy/install_tools.py builds one, then the unit tests and two
+#                    short decodes through the installed programs
+#
+# gdh-release.yml calls this workflow and publishes exactly what it built, so a release is
+# never built by different steps than a pull request was checked with.
+#
+# The org allows only GitHub's own actions, so cibuildwheel and uv come from pip, with
+# hashes (.github/gdh-ci-requirements.txt). Upstream's push_pypi.yml is where the
+# cibuildwheel settings come from; they are env vars here so pyproject.toml stays upstream's.
+#
+# After adding or changing a `uses:` line, run
+#   gh actions-lock .github/workflows/gdh-checks.yml .github/workflows/gdh-release.yml
+# and commit the workflow and .github/workflows/actions.lock together.
+name: Hosted checks (GDH fork)
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One run per pull request; a new push replaces the run before it. A release (this file
+# called from gdh-release.yml) is never cancelled.
+concurrency:
+  group: gdh-checks-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # The one interpreter the fleet runs (DEPLOY_PYTHON in deploy-self-hosted.yml). The wheel
+  # is built for it alone, and the requirements files are resolved for it.
+  PYTHON_VERSION: "3.15"
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  # ===================================================================================
+  # 1. Our workflow files
+  # ===================================================================================
+  lint:
+    name: Workflow lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install the build tools
+        run: python -m pip install --require-hashes -r .github/gdh-ci-requirements.txt
+
+      - name: actionlint
+        # Our two files only: upstream's workflows are disabled on this fork and are kept
+        # byte-identical, so their lint findings are upstream's to fix.
+        run: actionlint -color .github/workflows/gdh-checks.yml .github/workflows/gdh-release.yml
+
+      - name: Action lockfile
+        # .github/workflows/actions.lock pins every action these two files use to one
+        # commit. --verify writes nothing and fails when a file and the lock disagree.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh extension install github/gh-actions-lock --pin v0.5.1
+          gh actions-lock --verify --no-interactive \
+            .github/workflows/gdh-checks.yml .github/workflows/gdh-release.yml
+
+  # ===================================================================================
+  # 2. The wheels
+  # ===================================================================================
+  wheels:
+    name: Wheel (${{ matrix.platform }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # `platform` is the toolkit's platform key (install_tools.py, PLATFORMS).
+          - platform: linux-x86_64
+            os: ubuntu-latest
+            cibw_build: cp315-manylinux_x86_64
+          - platform: macos-arm64
+            os: macos-latest
+            cibw_build: cp315-macosx_arm64
+    env:
+      CIBW_BUILD: ${{ matrix.cibw_build }}
+      CIBW_ARCHS_LINUX: x86_64
+      CIBW_ARCHS_MACOS: arm64
+      # The Linux build runs in a manylinux container, which has no Rust. The second
+      # command is for scripts/gdh_version.py: it runs `git describe` itself, and git
+      # refuses a repository copied into the container under another owner. Without it the
+      # version silently falls back to gdh.0.0 (the check below would catch that).
+      CIBW_BEFORE_ALL_LINUX: >-
+        curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+        && git config --global --add safe.directory /project
+      CIBW_ENVIRONMENT_LINUX: PATH=$HOME/.cargo/bin:$PATH
+      CIBW_BUILD_VERBOSITY: "1"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          # Both are needed: the version comes from `git describe` over upstream's release
+          # tags and the fork's gdh tags. A shallow or tagless checkout stamps 0.1.devN.
+          fetch-depth: 0
+          fetch-tags: true
+          submodules: false
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install the build tools
+        run: python -m pip install --require-hashes -r .github/gdh-ci-requirements.txt
+
+      - name: Resolve the version
+        id: version
+        # Before the build: it leaves wheelhouse/ behind, and gdh_version.py counts an
+        # untracked file as a dirty tree.
+        run: |
+          set -euo pipefail
+          version="$(python scripts/gdh_version.py show --pep440)"
+          echo "version: $version"
+          echo "pep440=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Build the wheel
+        # From the checkout, never from an sdist: MANIFEST.in prunes scripts/, and setup.py
+        # loads scripts/gdh_version.py.
+        run: python -m cibuildwheel --output-dir wheelhouse
+
+      - name: Check the wheel
+        env:
+          WANT_VERSION: ${{ steps.version.outputs.pep440 }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          wheels=(wheelhouse/*.whl)
+          if [ "${#wheels[@]}" -ne 1 ]; then
+            echo "::error::expected exactly one wheel, found ${#wheels[@]}"
+            exit 1
+          fi
+          name="$(basename "${wheels[0]}")"
+          echo "wheel: $name"
+
+          # vhs_decode-<version>-cp315-cp315-<platform tag>.whl
+          got="${name#vhs_decode-}"
+          got="${got%%-*}"
+          if [ "$got" != "$WANT_VERSION" ]; then
+            echo "::error::the wheel is version $got, but the checkout is $WANT_VERSION (did git work inside the build?)"
+            exit 1
+          fi
+          case "$name" in
+            *-cp315-cp315-*) ;;
+            *) echo "::error::not a CPython 3.15 wheel: $name"; exit 1 ;;
+          esac
+
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            # macOS 27's dyld refuses an extension whose string table offset is not a
+            # multiple of 8 (CLAUDE.md, "macOS 27's dyld rejects a stripped vhsd_rust").
+            # setup.py turns the strip pass off on darwin; this is the proof it held.
+            unpacked="$(mktemp -d)"
+            unzip -q "${wheels[0]}" 'vhsd_rust*.so' -d "$unpacked"
+            offset="$(otool -l "$unpacked"/vhsd_rust*.so | awk '$1 == "stroff" { print $2; exit }')"
+            echo "vhsd_rust stroff: $offset"
+            if [ -z "$offset" ] || [ $((offset % 8)) -ne 0 ]; then
+              echo "::error::vhsd_rust's string table offset ($offset) is not a multiple of 8; macOS 27 would refuse to load it"
+              exit 1
+            fi
+          fi
+
+          {
+            echo "### Wheel (\`${{ matrix.platform }}\`)"
+            echo
+            echo "- \`$name\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the wheel
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: wheel-${{ matrix.platform }}
+          path: wheelhouse/*.whl
+          if-no-files-found: error
+          retention-days: 14
+
+  # ===================================================================================
+  # 3. The requirements files
+  # ===================================================================================
+  requirements:
+    name: Requirements files
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          # Full history only for the version named in each file's header.
+          fetch-depth: 0
+          fetch-tags: true
+          submodules: false
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install the build tools
+        run: python -m pip install --require-hashes -r .github/gdh-ci-requirements.txt
+
+      - name: Resolve and lock
+        # Both platforms from this one Linux job: uv resolves for a platform it is not
+        # running on. A dependency with no Python 3.15 wheel for a platform fails here.
+        run: |
+          set -euo pipefail
+          label="$(python scripts/gdh_version.py show)"
+          python scripts/gdh_release_requirements.py --out requirements --label "$label" \
+            | tee -a "$RUNNER_TEMP/requirements.log"
+          {
+            echo "### Requirements files"
+            echo
+            echo '```'
+            cat "$RUNNER_TEMP/requirements.log"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the requirements files
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: requirements
+          path: requirements/requirements-*.txt
+          if-no-files-found: error
+          retention-days: 14
+
+  # ===================================================================================
+  # 4. Install as a fleet host does, and test what was installed
+  # ===================================================================================
+  install:
+    name: Install and test (${{ matrix.platform }})
+    needs: [wheels, requirements]
+    runs-on: ${{ matrix.os }}
+    # Linux runs in Fedora 45, the fleet's own release, on Fedora's Python 3.15: the
+    # closest a hosted runner gets to wm, wf1 and lws. An empty value means no container.
+    # The image is named by tag, not by digest, so it follows Fedora's updates as the
+    # hosts do; `gh actions-lock` notes that it cannot check it. This job only tests: it
+    # holds a read-only token and nothing it produces is released.
+    container: ${{ matrix.container }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # `extras` is every extra this platform has a file for, so each file is proven
+          # installable. No host asks for more (wm: intel, hifi_gui_qt6, gnuradio).
+          - platform: linux-x86_64
+            os: ubuntu-latest
+            container: registry.fedoraproject.org/fedora:45
+            extras: intel hifi_gui_qt6 gnuradio
+          - platform: macos-arm64
+            os: macos-latest
+            container: ""
+            extras: hifi_gui_qt6 gnuradio
+    env:
+      PLATFORM: ${{ matrix.platform }}
+      EXTRAS: ${{ matrix.extras }}
+    steps:
+      - name: Install Fedora's packages
+        if: matrix.container != ''
+        # git before the checkout, or actions/checkout falls back to a tarball with no
+        # repository. uv and Python are Fedora's own, as on the hosts. ffmpeg reads the
+        # FLAC samples; portaudio is what sounddevice loads; the Mesa line down to dbus is
+        # what Qt's wheels link against, which every desktop host already has. clang is for
+        # the tests alone: tests/unit/test_setup_compiler_selection.py probes a real -flto
+        # link and expects a working clang, as on the hosts (with none it skips three tests,
+        # with gcc alone one fails). Nothing is compiled to install.
+        run: |
+          set -euo pipefail
+          dnf -y --setopt=install_weak_deps=False install \
+            git-core python3 uv ffmpeg-free portaudio \
+            mesa-libGL mesa-libEGL libxkbcommon fontconfig freetype dbus-libs \
+            clang findutils tar gzip
+          python3 --version
+
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          submodules: false
+          persist-credentials: false
+
+      - name: Set up Python
+        if: matrix.container == ''
+        uses: actions/setup-python@v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install uv
+        if: matrix.container == ''
+        run: python -m pip install --require-hashes -r .github/gdh-ci-requirements.txt
+
+      - name: Download the wheel
+        uses: actions/download-artifact@v8.0.2
+        with:
+          name: wheel-${{ matrix.platform }}
+          path: dist
+
+      - name: Download the requirements files
+        uses: actions/download-artifact@v8.0.2
+        with:
+          name: requirements
+          path: dist
+
+      - name: Install the way the toolkit does
+        id: install
+        # The commands of _install_wheel in digitization-toolkit's
+        # scripts/deploy/install_tools.py: a fresh environment on the system Python, every
+        # dependency from a hash-checked wheel, then our wheel with --no-deps. If that
+        # function changes, change this step with it.
+        run: |
+          set -euo pipefail
+          base="$(python3 -c 'import sys; print(getattr(sys, "_base_executable", "") or sys.executable)')"
+          got="$("$base" -c 'import sys; print("%d.%d" % sys.version_info[:2])')"
+          if [ "$got" != "$PYTHON_VERSION" ]; then
+            echo "::error::the system Python is $got, expected $PYTHON_VERSION"
+            exit 1
+          fi
+          uv --version
+
+          shopt -s nullglob
+          wheels=(dist/vhs_decode-*.whl)
+          if [ "${#wheels[@]}" -ne 1 ]; then
+            echo "::error::expected exactly one wheel in dist/, found ${#wheels[@]}"
+            exit 1
+          fi
+
+          venv="$RUNNER_TEMP/tool/venv"
+          rm -rf "$RUNNER_TEMP/tool"
+          mkdir -p "$RUNNER_TEMP/tool"
+          uv venv --no-project --python "$base" "$venv"
+
+          requirements=(-r "dist/requirements-$PLATFORM.txt")
+          for extra in $EXTRAS; do
+            requirements+=(-r "dist/requirements-$PLATFORM-$extra.txt")
+          done
+          uv pip install --python "$venv/bin/python" --require-hashes --only-binary :all: \
+            "${requirements[@]}"
+          uv pip install --python "$venv/bin/python" --no-deps "${wheels[0]}"
+
+          # Everything the wheel's metadata asks for is in the requirements files.
+          uv pip check --python "$venv/bin/python"
+
+          name="$(basename "${wheels[0]}")"
+          version="${name#vhs_decode-}"
+          echo "pep440=${version%%-*}" >> "$GITHUB_OUTPUT"
+          echo "venv=$venv" >> "$GITHUB_OUTPUT"
+          echo "$venv/bin" >> "$GITHUB_PATH"
+
+      - name: Check the installed programs
+        env:
+          PEP440: ${{ steps.install.outputs.pep440 }}
+          VENV: ${{ steps.install.outputs.venv }}
+        # From RUNNER_TEMP, so Python imports the installed package: inside the checkout
+        # the source tree is on sys.path and hides whether the wheel holds the extensions.
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+
+          # The nine console scripts of [project.scripts]; the toolkit links each one.
+          for name in ld-decode ld-ldf-reader ld-ldf-reader-py ld-lds-reader vhs-decode \
+                      cvbs-decode hifi-decode filter-tune decode-launcher; do
+            if [ ! -x "$VENV/bin/$name" ]; then
+              echo "::error::the wheel installed no program named $name"
+              exit 1
+            fi
+          done
+
+          # 0.4.0+gdh.1.0 -> 0.4.0-gdh-1.0, and 0.4.0+gdh.0.0.5.gabc -> 0.4.0-gdh-0.0+5.gabc:
+          # the form `--version` prints, and the form a toolkit pin's `version` has.
+          want="$(printf '%s\n' "$PEP440" \
+            | sed -E 's/^([^+]+)\+gdh\.([0-9]+)\.([0-9]+)\.?(.*)$/\1-gdh-\2.\3+\4/; s/\+$//')"
+          # The last line: on a machine with no ffmpeg on PATH (GitHub's macOS runner),
+          # the first run of any program downloads static-ffmpeg and says so on stdout
+          # before the version.
+          out="$(vhs-decode --version | tail -n 1)"
+          echo "$out"
+          if [ "$out" != "vhs-decode $want" ]; then
+            echo "::error::vhs-decode --version printed '$out', expected 'vhs-decode $want'"
+            exit 1
+          fi
+
+          "$VENV/bin/python" -c "import vhsdecode.linear_filter, vhsdecode.sync; print('Cython OK')"
+          "$VENV/bin/python" -c "import vhsdecode.rust_utils as r; print('vhsd_rust present:', r._HAS_VHSD_RUST); raise SystemExit(0 if r._HAS_VHSD_RUST else 'vhsd_rust missing: sosfiltfilt would fall back to scipy')"
+          "$VENV/bin/python" -c "import sounddevice, soundfile, av, numba; print('audio and video libraries OK')"
+
+          {
+            echo "### Installed (\`$PLATFORM\`)"
+            echo
+            echo "- \`$out\`"
+            echo "- extras: \`$EXTRAS\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Fetch the test data
+        # tests/data is a submodule (about 300 MB): the unit tests reach it through the
+        # data_dir fixture, and vhs_ntsc.flac for the decode below lives there.
+        run: |
+          set -euo pipefail
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git submodule update --init --depth 1 tests/data
+
+      - name: Decode a short sample of each kind
+        # The self-hosted deploy's smoke test (deploy-self-hosted.yml, "Warm the numba
+        # cache"), through the installed programs. A decode that handles no fields still
+        # exits 0, so the outputs are checked as well.
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/decode"
+          rm -rf "$work"
+          mkdir -p "$work"
+          cd "$work"
+
+          # Flags from tests/run_integration.sh's vhs_ntsc entry.
+          start=$(date +%s)
+          vhs-decode --system NTSC --tf VHS -f 17.9 --overwrite \
+            "$GITHUB_WORKSPACE/tests/data/vhs_ntsc.flac" sample
+          echo "vhs-decode: $(( $(date +%s) - start )) s"
+          test -s sample.tbc || { echo "::error::vhs-decode wrote no sample.tbc"; exit 1; }
+          python3 -c 'import json, sys; n = len(json.load(open("sample.tbc.json")).get("fields") or []); print("sample.tbc.json fields:", n); sys.exit(0 if n > 0 else "vhs-decode wrote no fields")'
+
+          # argv from tests/unit/test_hifi_decode_smoke.py.
+          start=$(date +%s)
+          hifi-decode --pal -f 10 --threads 1 --overwrite \
+            "$GITHUB_WORKSPACE/tests/hifi_fixtures/VHS_PAL_HiFi_FM_RF_8-bit_10msps_5sec.flac" \
+            sample_hifi.flac
+          echo "hifi-decode: $(( $(date +%s) - start )) s"
+          test -s sample_hifi.flac || { echo "::error::hifi-decode wrote no sample_hifi.flac"; exit 1; }
+
+      - name: Run the unit tests
+        env:
+          VENV: ${{ steps.install.outputs.venv }}
+          QT_QPA_PLATFORM: offscreen
+        # After the decodes, so they ran in exactly the environment a host gets. pytest and
+        # setuptools (the `test` extra) are test tools and are not in any release file.
+        # tests/run_unit.sh is the repo's own runner; it calls `python3 -m pytest`, hence
+        # the activated environment.
+        run: |
+          set -euo pipefail
+          uv pip install --python "$VENV/bin/python" "pytest>=7.0" "setuptools>=61"
+          # shellcheck disable=SC1091
+          source "$VENV/bin/activate"
+          cd "$RUNNER_TEMP"
+          "$GITHUB_WORKSPACE/tests/run_unit.sh"
