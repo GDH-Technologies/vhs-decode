@@ -48,7 +48,8 @@ gdh-sync-preflight --base origin/main --target <ref> --upstream upstream \
   --fork-only '.github/workflows/gdh-version-bump.yml' --fork-only 'scripts/gdh_version.py' \
   --fork-only 'lddecode/tbc_db.py' --fork-only 'lddecode/decoder_events.py' \
   --fork-only 'lddecode/picture_metrics.py' --fork-only 'vhsdecode/gpu_backend.py' \
-  --fork-only 'vhsdecode/lazy_imports.py' --fork-only 'scripts/benchmark_gpu_phase1.py'
+  --fork-only 'vhsdecode/lazy_imports.py' --fork-only 'vhsdecode/disk_space.py' \
+  --fork-only 'scripts/benchmark_gpu_phase1.py'
 ```
 
 Fetch with `git fetch --no-tags upstream`. The fork carries upstream's 53 tags already (pushed
@@ -121,6 +122,14 @@ Upstream publishes pre-releases tagged `nightly-YYYY-MM-DD`. Each one is a commi
   `finish()` call after it, or numba fails to compile on a still-lazy global. A new
   module-level `import matplotlib.pyplot` on a decode path merges silently too; move it into
   the plotting code. Pinned by `tests/unit/test_lazy_imports.py`.
+- **The low-disk check in `vhsdecode/main.py`** (`vhsdecode/disk_space.py`, fork-only,
+  2026-12-31, issue #44). Upstream's inline block in the decode loop (`Less than 10GB of
+  free disk space is remaining, decoding paused`, a `while True: time.sleep(1)`) is replaced
+  by `check_disk_space(started=True)`, and the same check runs once before any output is
+  opened. Keep the fork's calls on a conflict, and port an upstream change to the threshold,
+  the cadence or the two messages into `disk_space.py`. Upstream's loop waits forever, which
+  hangs any decode with nobody at a terminal. `import time` in `main.py` is now unused and
+  is left as upstream has it. Pinned by `tests/unit/test_low_disk.py`.
 - **`pyproject.toml` / `setup.py`.** The `cuda11/12/13` extras, `setuptools_scm>=10,<11`
   with the nested gdh tables, and the `setup.py` `-flto` clang probe.
 - **New upstream workflow files.** The inherited ones are disabled by repo setting, not
