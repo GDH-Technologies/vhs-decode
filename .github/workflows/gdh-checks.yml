@@ -292,15 +292,16 @@ jobs:
         # git before the checkout, or actions/checkout falls back to a tarball with no
         # repository. uv and Python are Fedora's own, as on the hosts. ffmpeg reads the
         # FLAC samples; portaudio is what sounddevice loads; the Mesa line down to dbus is
-        # what Qt's wheels link against, which every desktop host already has. gcc is for
+        # what Qt's wheels link against, which every desktop host already has. clang is for
         # the tests alone: tests/unit/test_setup_compiler_selection.py probes a real -flto
-        # link and skips three tests without a compiler. Nothing is compiled to install.
+        # link and expects a working clang, as on the hosts (with none it skips three tests,
+        # with gcc alone one fails). Nothing is compiled to install.
         run: |
           set -euo pipefail
           dnf -y --setopt=install_weak_deps=False install \
             git-core python3 uv ffmpeg-free portaudio \
             mesa-libGL mesa-libEGL libxkbcommon fontconfig freetype dbus-libs \
-            gcc findutils tar gzip
+            clang findutils tar gzip
           python3 --version
 
       - name: Checkout
@@ -399,7 +400,10 @@ jobs:
           # the form `--version` prints, and the form a toolkit pin's `version` has.
           want="$(printf '%s\n' "$PEP440" \
             | sed -E 's/^([^+]+)\+gdh\.([0-9]+)\.([0-9]+)\.?(.*)$/\1-gdh-\2.\3+\4/; s/\+$//')"
-          out="$(vhs-decode --version)"
+          # The last line: on a machine with no ffmpeg on PATH (GitHub's macOS runner),
+          # the first run of any program downloads static-ffmpeg and says so on stdout
+          # before the version.
+          out="$(vhs-decode --version | tail -n 1)"
           echo "$out"
           if [ "$out" != "vhs-decode $want" ]; then
             echo "::error::vhs-decode --version printed '$out', expected 'vhs-decode $want'"

@@ -67,7 +67,10 @@ So **nothing is compiled on a host**, and every dependency must have a ready-mad
   anything is published. The Linux files target glibc 2.39 (Fedora 45 is newer; 2.28 resolves
   an old PyQt6). The macOS files target macOS 14, which numpy, scipy and av need.
 - **`vhs-decode --version` prints the tag without its `v`** (`vhs-decode 0.4.0-gdh-1.0`),
-  which is the pin's `version`. The install job checks it.
+  which is the pin's `version`. The install job checks it. On a machine with no `ffmpeg`
+  on `PATH`, the first run of any program first downloads static-ffmpeg into the
+  environment and prints three lines about it on stdout, so the version is the **last**
+  line, not the only one (seen on GitHub's macOS runner; the hosts have an ffmpeg).
 
 ## The checks (`gdh-checks.yml`)
 
