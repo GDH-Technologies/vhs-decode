@@ -29,6 +29,13 @@ for general project documentation.
   fork and stamped `0.1.dev5678`. The 53 upstream tags were pushed to the fork
   (`git push <GDH remote> --tags`), so `fetch-depth: 0` now resolves a real version. If a fresh
   clone of the fork ever stamps `0.1.devN` again, the tags were lost — re-push them.
+- **In PR and issue bodies here, a bare `#N` can link to oyvindln/vhs-decode#N.** Write
+  `GDH-Technologies/vhs-decode#N`, for this repo's own issues too.
+- **To run a branch without reinstalling:** the installed console scripts ignore
+  `PYTHONPATH` (their shebang passes `-E`), so run a small script with the venv's Python:
+  `PYTHONPATH=<worktree> <pipx venv>/bin/python runner.py …`. Copy the built `*.so`
+  extensions from site-packages to the same places in the worktree first, and give the script an
+  `if __name__ == "__main__":` guard, because the decoders start worker processes.
 
 ## Upstream syncs
 
