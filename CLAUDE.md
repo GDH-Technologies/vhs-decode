@@ -194,6 +194,32 @@ SQLite path keys on `field_id = seqNo - 1` — so the metadata is only readable 
   `$SWIFTLY_BIN_DIR`). That un-shadows `/usr/bin/clang` for every other project on the
   box; `swift`/`swiftly` still resolve. Backups: `~/.bash_profile.bak.*`.
 
+## CI (fork-local, hosted): checks and releases
+
+Full detail in **`.github/GDH_HOSTED_CI.md`**. Since 2026-12-30 two workflows run on
+GitHub's runners, beside the self-hosted one below (issue #40; its second half deletes the
+self-hosted workflow). Summary:
+
+- **`gdh-checks.yml`** runs on every pull request to `main`: one CPython 3.15 wheel for
+  Linux x86_64 and one for macOS arm64 (cibuildwheel), hash-locked requirements files
+  (`scripts/gdh_release_requirements.py`), then an install of them the way the toolkit's
+  `install_tools.py` does it, the unit tests and two short decodes.
+- **`gdh-release.yml`** runs on a pushed `v<upstream>-gdh-<major>.<minor>` tag: it calls the
+  checks, attests the files and publishes them through a draft. A manual run from `main` is
+  a rehearsal that publishes nothing. **Releases here are immutable and a tag name can
+  never be reused**, so rehearse first.
+- **The fleet installs a release through the toolkit's pin** (`config/tools.toml` in
+  digitization-toolkit), not from this repo. The file names and globs are a contract with
+  that pin: change them only together with it.
+- **Never name a self-hosted runner in either file**, and never add a third-party action:
+  the org allows only GitHub's own, which is why cibuildwheel and uv come from
+  `.github/gdh-ci-requirements.txt` with pip.
+- **After changing a `uses:` line**, run `gh actions-lock .github/workflows/gdh-checks.yml
+  .github/workflows/gdh-release.yml` and commit `actions.lock` with it. Name the two files:
+  with none, the tool also scans and fixes upstream's workflows.
+- **The tag must be pushed by a person or a session, not by `gdh-version-bump.yml`:** a tag
+  pushed with a workflow's built-in token starts no workflow.
+
 ## CI (fork-local, self-hosted)
 
 Full detail in **`.github/GDH_SELFHOSTED_CI.md`** — read it before touching CI. Summary:
@@ -201,7 +227,8 @@ Full detail in **`.github/GDH_SELFHOSTED_CI.md`** — read it before touching CI
 - All 14 workflows inherited from upstream are **disabled as a repo setting**
   (`gh workflow disable`), not by editing files, so upstream merges stay conflict-free.
   That state is invisible in the tree; the doc above is the only record of it.
-- `.github/workflows/deploy-self-hosted.yml` is the only CI that runs. Five jobs:
+- `.github/workflows/deploy-self-hosted.yml` is the only CI that runs on our own machines,
+  and the only one that deploys. Five jobs:
   `preflight` (is air0 online?), then an independent verify→deploy pair per platform —
   `verify-fedora`/`deploy-fedora` (`wm`, `wf1`, `lws`) and `verify-macos`/`deploy-macos`
   (`air0`). Verify runs on same-repo PRs and dispatches; deploy only on a merge to `main`.
