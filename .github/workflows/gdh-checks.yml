@@ -291,14 +291,16 @@ jobs:
         if: matrix.container != ''
         # git before the checkout, or actions/checkout falls back to a tarball with no
         # repository. uv and Python are Fedora's own, as on the hosts. ffmpeg reads the
-        # FLAC samples; portaudio is what sounddevice loads; the rest is what Qt's wheels
-        # link against, which every desktop host already has.
+        # FLAC samples; portaudio is what sounddevice loads; the Mesa line down to dbus is
+        # what Qt's wheels link against, which every desktop host already has. gcc is for
+        # the tests alone: tests/unit/test_setup_compiler_selection.py probes a real -flto
+        # link and skips three tests without a compiler. Nothing is compiled to install.
         run: |
           set -euo pipefail
           dnf -y --setopt=install_weak_deps=False install \
             git-core python3 uv ffmpeg-free portaudio \
             mesa-libGL mesa-libEGL libxkbcommon fontconfig freetype dbus-libs \
-            findutils tar gzip
+            gcc findutils tar gzip
           python3 --version
 
       - name: Checkout

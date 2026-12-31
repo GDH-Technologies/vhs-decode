@@ -179,5 +179,10 @@ gh attestation verify <file> -R GDH-Technologies/vhs-decode --deny-self-hosted-r
   were built with Fedora's clang.
 - The Qt programs are installed but never opened. `--use-gpu` falls back to the CPU on 3.15.
 - numba's cache is cold after an install. Warming it is the toolkit deploy's job.
+- **uv writes no `.pyc` files at install**, where pip (and so pipx) does. The first start
+  of each program compiles its imports (wm, 2026-12-30: `vhs-decode --help` 2.4 s, then
+  0.9 s), and where `PYTHONDONTWRITEBYTECODE` is set every start pays it. The installer can
+  pass `--compile-bytecode`. With bytecode cached, the release wheel decoded `vhs_ntsc` as
+  fast as wm's pipx build (10.3 s against 10.0 to 10.3 s), with byte-identical output.
 - The checks are not required on `main`, and Dependabot does not update `actions.lock` or
   `gdh-ci-requirements.txt`.
