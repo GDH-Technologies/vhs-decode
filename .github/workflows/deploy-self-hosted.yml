@@ -594,9 +594,12 @@ jobs:
           mkdir -p "$warm"
           cd "$warm"
 
-          # Flags from tests/run_integration.sh's vhs_ntsc entry.
+          # Flags from tests/run_integration.sh's vhs_ntsc entry, plus --low_disk exit:
+          # under 10 GB free, vhs-decode otherwise waits for space, and with nobody at
+          # a terminal that is a hang until the job's timeout (air0, run 52916040357,
+          # 2026-12-31). With it the step fails in a second, status 75, and says why.
           start=$(date +%s)
-          vhs-decode --system NTSC --tf VHS -f 17.9 --overwrite \
+          vhs-decode --system NTSC --tf VHS -f 17.9 --overwrite --low_disk exit \
             "$GITHUB_WORKSPACE/tests/data/vhs_ntsc.flac" warm
           echo "vhs-decode warm-up: $(( $(date +%s) - start )) s"
           test -s warm.tbc || { echo "::error::vhs-decode warm-up wrote no warm.tbc"; exit 1; }
@@ -804,7 +807,7 @@ jobs:
           cd "$warm"
 
           start=$(date +%s)
-          vhs-decode --system NTSC --tf VHS -f 17.9 --overwrite \
+          vhs-decode --system NTSC --tf VHS -f 17.9 --overwrite --low_disk exit \
             "$GITHUB_WORKSPACE/tests/data/vhs_ntsc.flac" warm
           echo "vhs-decode warm-up: $(( $(date +%s) - start )) s"
           test -s warm.tbc || { echo "::error::vhs-decode warm-up wrote no warm.tbc"; exit 1; }
