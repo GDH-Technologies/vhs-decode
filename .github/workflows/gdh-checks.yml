@@ -44,6 +44,12 @@ env:
   # The one interpreter the fleet runs (DEPLOY_PYTHON in deploy-self-hosted.yml). The wheel
   # is built for it alone, and the requirements files are resolved for it.
   PYTHON_VERSION: "3.15"
+  # The oldest macOS the macOS wheel runs on: 27, which air0, the fleet's one Mac, runs.
+  # Upstream's pyproject.toml asks cibuildwheel for 10.12, which it raises to 11.0 on arm64.
+  # The macOS jobs below run on `xcode-27`, GitHub's macOS 27 image (27.0.1), because a
+  # wheel built for 27 cannot be installed on `macos-latest`, which is macOS 26. Keep this
+  # at or below both that image's macOS and air0's, or one of them can no longer install it.
+  MACOS_TARGET: "27.0"
 
 defaults:
   run:
@@ -73,8 +79,11 @@ jobs:
 
       - name: actionlint
         # Our two files only: upstream's workflows are disabled on this fork and are kept
-        # byte-identical, so their lint findings are upstream's to fix.
-        run: actionlint -color .github/workflows/gdh-checks.yml .github/workflows/gdh-release.yml
+        # byte-identical, so their lint findings are upstream's to fix. `xcode-27` is a
+        # GitHub-hosted label this actionlint does not know yet, hence the one -ignore.
+        run: >-
+          actionlint -color -ignore 'label "xcode-27" is unknown'
+          .github/workflows/gdh-checks.yml .github/workflows/gdh-release.yml
 
       - name: Action lockfile
         # .github/workflows/actions.lock pins every action these two files use to one
@@ -103,7 +112,8 @@ jobs:
             os: ubuntu-latest
             cibw_build: cp315-manylinux_x86_64
           - platform: macos-arm64
-            os: macos-latest
+            # macOS 27 on Apple Silicon; see MACOS_TARGET.
+            os: xcode-27
             cibw_build: cp315-macosx_arm64
     env:
       CIBW_BUILD: ${{ matrix.cibw_build }}
@@ -150,6 +160,10 @@ jobs:
       - name: Build the wheel
         # From the checkout, never from an sdist: MANIFEST.in prunes scripts/, and setup.py
         # loads scripts/gdh_version.py.
+        env:
+          # Replaces upstream's [tool.cibuildwheel.macos.environment] in pyproject.toml,
+          # which holds this one variable. Read on macOS only.
+          CIBW_ENVIRONMENT_MACOS: MACOSX_DEPLOYMENT_TARGET=${{ env.MACOS_TARGET }}
         run: python -m cibuildwheel --output-dir wheelhouse
 
       - name: Check the wheel
@@ -179,6 +193,14 @@ jobs:
           esac
 
           if [ "$RUNNER_OS" = "macOS" ]; then
+            # The wheel's platform tag is the oldest macOS it installs on. A wheel that
+            # still says 11_0 means the setting on the build step no longer reaches the build.
+            want_tag="macosx_${MACOS_TARGET//./_}_arm64"
+            case "$name" in
+              *-"$want_tag".whl) ;;
+              *) echo "::error::the macOS wheel is not built for macOS $MACOS_TARGET (expected a name ending in $want_tag.whl): $name"; exit 1 ;;
+            esac
+
             # macOS 27's dyld refuses an extension whose string table offset is not a
             # multiple of 8 (CLAUDE.md, "macOS 27's dyld rejects a stripped vhsd_rust").
             # setup.py turns the strip pass off on darwin; this is the proof it held.
@@ -186,6 +208,7 @@ jobs:
             unzip -q "${wheels[0]}" 'vhsd_rust*.so' -d "$unpacked"
             offset="$(otool -l "$unpacked"/vhsd_rust*.so | awk '$1 == "stroff" { print $2; exit }')"
             echo "vhsd_rust stroff: $offset"
+            echo "vhsd_rust built for macOS: $(otool -l "$unpacked"/vhsd_rust*.so | awk '$1 == "minos" { print $2; exit }')"
             if [ -z "$offset" ] || [ $((offset % 8)) -ne 0 ]; then
               echo "::error::vhsd_rust's string table offset ($offset) is not a multiple of 8; macOS 27 would refuse to load it"
               exit 1
@@ -280,7 +303,7 @@ jobs:
             container: registry.fedoraproject.org/fedora:45
             extras: intel hifi_gui_qt6 gnuradio
           - platform: macos-arm64
-            os: macos-latest
+            os: xcode-27
             container: ""
             extras: hifi_gui_qt6 gnuradio
     env:

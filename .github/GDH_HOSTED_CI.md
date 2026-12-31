@@ -33,7 +33,7 @@ Ten files. `<version>` is the tag's version in wheel form (`v0.4.0-gdh-1.0` →
 | `linux-x86_64` | `requirements:intel` | `requirements-linux-x86_64-intel.txt` | the name |
 | `linux-x86_64` | `requirements:hifi_gui_qt6` | `requirements-linux-x86_64-hifi_gui_qt6.txt` | the name |
 | `linux-x86_64` | `requirements:gnuradio` | `requirements-linux-x86_64-gnuradio.txt` | the name |
-| `macos-arm64` | `wheel` | `vhs_decode-<version>-cp315-cp315-macosx_11_0_arm64.whl` | `vhs_decode-*-cp315-cp315-macosx_*_arm64.whl` |
+| `macos-arm64` | `wheel` | `vhs_decode-<version>-cp315-cp315-macosx_27_0_arm64.whl` | `vhs_decode-*-cp315-cp315-macosx_*_arm64.whl` |
 | `macos-arm64` | `requirements` | `requirements-macos-arm64.txt` | the name |
 | `macos-arm64` | `requirements:hifi_gui_qt6` | `requirements-macos-arm64-hifi_gui_qt6.txt` | the name |
 | `macos-arm64` | `requirements:gnuradio` | `requirements-macos-arm64-gnuradio.txt` | the name |
@@ -56,6 +56,11 @@ So **nothing is compiled on a host**, and every dependency must have a ready-mad
 - **The wheel is CPython 3.15 only**, the fleet's one interpreter (`DEPLOY_PYTHON`).
 - **An extra's file holds only what the extra adds.** It is resolved with the base file as
   a constraint, so the files of one platform never pin a package twice.
+- **The macOS wheel needs macOS 27 or newer** (`MACOS_TARGET` in `gdh-checks.yml`, the
+  `27_0` in its name), which is what `air0` runs. The macOS jobs therefore run on
+  `xcode-27`, GitHub's macOS 27 image (27.0.1 on 2026-12-30), not on `macos-latest`, which
+  is macOS 26 and cannot install that wheel. Keep the target at or below both that image's
+  macOS and `air0`'s: `27.0`, not `27.3`. When GitHub adds a `macos-27` label, use it.
 - **No `intel` file for macOS:** `intel-cmplr-lib-rt` and `icc_rt` publish no macOS wheel.
 - **No `cuda13` file:** its markers leave it empty on Python 3.15 (`pyproject.toml`), and the
   helper refuses to write an empty file. When CuPy publishes cp315 wheels, add `cuda13` to
@@ -65,7 +70,9 @@ So **nothing is compiled on a host**, and every dependency must have a ready-mad
 - **The requirements are resolved at each release**, not committed: a release picks the
   newest versions that have wheels, and the install job tests exactly that set before
   anything is published. The Linux files target glibc 2.39 (Fedora 45 is newer; 2.28 resolves
-  an old PyQt6). The macOS files target macOS 14, which numpy, scipy and av need.
+  an old PyQt6). The macOS files target macOS 14, the oldest that numpy, scipy and av have wheels for;
+  resolving for macOS 27 gives byte-identical files (checked 2026-12-30), so the wheel's
+  higher floor changes nothing here.
 - **`vhs-decode --version` prints the tag without its `v`** (`vhs-decode 0.4.0-gdh-1.0`),
   which is the pin's `version`. The install job checks it. On a machine with no `ffmpeg`
   on `PATH`, the first run of any program first downloads static-ffmpeg into the
@@ -79,8 +86,9 @@ So **nothing is compiled on a host**, and every dependency must have a ready-mad
 2. **wheels**: cibuildwheel, one job per platform, built **from the checkout** and never
    from the sdist (`MANIFEST.in` prunes `scripts/`, and `setup.py` loads
    `scripts/gdh_version.py`). Then it checks the wheel's version against
-   `scripts/gdh_version.py show --pep440`, and on macOS that `vhsd_rust`'s string table
-   offset divides by 8 (see `CLAUDE.md`, "macOS 27's dyld rejects a stripped `vhsd_rust`").
+   `scripts/gdh_version.py show --pep440`, and on macOS that its name carries
+   `MACOS_TARGET` and that `vhsd_rust`'s string table offset divides by 8 (see `CLAUDE.md`,
+   "macOS 27's dyld rejects a stripped `vhsd_rust`").
 3. **requirements**: `scripts/gdh_release_requirements.py`, both platforms from one Linux
    job (uv resolves for a platform it is not running on).
 4. **install**: Linux in a `fedora:45` container on Fedora's own Python and uv, macOS on
@@ -97,7 +105,10 @@ Things that are easy to break:
   edit the `.in` file and run the command in its header.
 - **cibuildwheel's settings are `CIBW_*` env vars in the workflow**, not
   `[tool.cibuildwheel]` in `pyproject.toml`, so that file stays upstream's. They come from
-  upstream's `push_pypi.yml`.
+  upstream's `push_pypi.yml`. One of them overrides that file: upstream's
+  `[tool.cibuildwheel.macos.environment]` sets `MACOSX_DEPLOYMENT_TARGET = "10.12"`, and
+  `CIBW_ENVIRONMENT_MACOS` on the build step replaces that whole table. If upstream adds a
+  second variable to it, repeat that variable in the workflow.
 - **`git config --global --add safe.directory /project`** in `CIBW_BEFORE_ALL_LINUX` is
   for `scripts/gdh_version.py`. The Linux build runs in a container on a copy of the
   checkout that another user owns; git refuses such a repository, and the script's own
