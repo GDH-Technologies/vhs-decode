@@ -44,6 +44,12 @@ env:
   # The one interpreter the fleet runs (DEPLOY_PYTHON in deploy-self-hosted.yml). The wheel
   # is built for it alone, and the requirements files are resolved for it.
   PYTHON_VERSION: "3.15"
+  # The oldest macOS the macOS wheel runs on. It is the macOS of GitHub's newest runner
+  # (`macos-latest`), the newest one a wheel can be built for and also installed and tested
+  # on here; air0, the fleet's one Mac, runs a newer macOS than that. Upstream's
+  # pyproject.toml asks cibuildwheel for 10.12, which it raises to 11.0 on arm64. Raise this
+  # when `macos-latest` moves to a newer macOS, and never above air0's.
+  MACOS_TARGET: "26.0"
 
 defaults:
   run:
@@ -150,6 +156,10 @@ jobs:
       - name: Build the wheel
         # From the checkout, never from an sdist: MANIFEST.in prunes scripts/, and setup.py
         # loads scripts/gdh_version.py.
+        env:
+          # Replaces upstream's [tool.cibuildwheel.macos.environment] in pyproject.toml,
+          # which holds this one variable. Read on macOS only.
+          CIBW_ENVIRONMENT_MACOS: MACOSX_DEPLOYMENT_TARGET=${{ env.MACOS_TARGET }}
         run: python -m cibuildwheel --output-dir wheelhouse
 
       - name: Check the wheel
@@ -179,6 +189,14 @@ jobs:
           esac
 
           if [ "$RUNNER_OS" = "macOS" ]; then
+            # The wheel's platform tag is the oldest macOS it installs on. A wheel that
+            # still says 11_0 means the setting on the build step no longer reaches the build.
+            want_tag="macosx_${MACOS_TARGET//./_}_arm64"
+            case "$name" in
+              *-"$want_tag".whl) ;;
+              *) echo "::error::the macOS wheel is not built for macOS $MACOS_TARGET (expected a name ending in $want_tag.whl): $name"; exit 1 ;;
+            esac
+
             # macOS 27's dyld refuses an extension whose string table offset is not a
             # multiple of 8 (CLAUDE.md, "macOS 27's dyld rejects a stripped vhsd_rust").
             # setup.py turns the strip pass off on darwin; this is the proof it held.
@@ -186,6 +204,7 @@ jobs:
             unzip -q "${wheels[0]}" 'vhsd_rust*.so' -d "$unpacked"
             offset="$(otool -l "$unpacked"/vhsd_rust*.so | awk '$1 == "stroff" { print $2; exit }')"
             echo "vhsd_rust stroff: $offset"
+            echo "vhsd_rust built for macOS: $(otool -l "$unpacked"/vhsd_rust*.so | awk '$1 == "minos" { print $2; exit }')"
             if [ -z "$offset" ] || [ $((offset % 8)) -ne 0 ]; then
               echo "::error::vhsd_rust's string table offset ($offset) is not a multiple of 8; macOS 27 would refuse to load it"
               exit 1
