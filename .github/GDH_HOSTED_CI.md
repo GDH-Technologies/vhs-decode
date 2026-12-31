@@ -33,7 +33,7 @@ Ten files. `<version>` is the tag's version in wheel form (`v0.4.0-gdh-1.0` →
 | `linux-x86_64` | `requirements:intel` | `requirements-linux-x86_64-intel.txt` | the name |
 | `linux-x86_64` | `requirements:hifi_gui_qt6` | `requirements-linux-x86_64-hifi_gui_qt6.txt` | the name |
 | `linux-x86_64` | `requirements:gnuradio` | `requirements-linux-x86_64-gnuradio.txt` | the name |
-| `macos-arm64` | `wheel` | `vhs_decode-<version>-cp315-cp315-macosx_26_0_arm64.whl` | `vhs_decode-*-cp315-cp315-macosx_*_arm64.whl` |
+| `macos-arm64` | `wheel` | `vhs_decode-<version>-cp315-cp315-macosx_27_0_arm64.whl` | `vhs_decode-*-cp315-cp315-macosx_*_arm64.whl` |
 | `macos-arm64` | `requirements` | `requirements-macos-arm64.txt` | the name |
 | `macos-arm64` | `requirements:hifi_gui_qt6` | `requirements-macos-arm64-hifi_gui_qt6.txt` | the name |
 | `macos-arm64` | `requirements:gnuradio` | `requirements-macos-arm64-gnuradio.txt` | the name |
@@ -56,11 +56,11 @@ So **nothing is compiled on a host**, and every dependency must have a ready-mad
 - **The wheel is CPython 3.15 only**, the fleet's one interpreter (`DEPLOY_PYTHON`).
 - **An extra's file holds only what the extra adds.** It is resolved with the base file as
   a constraint, so the files of one platform never pin a package twice.
-- **The macOS wheel needs macOS 26 or newer** (`MACOS_TARGET` in `gdh-checks.yml`, the
-  `26_0` in its name). That is the macOS of GitHub's newest runner: the newest one a wheel
-  can be built for and also installed and tested on there. `air0` runs macOS 27. Raise it
-  when `macos-latest` moves on, and never above `air0`'s macOS, or `air0` can no longer
-  install the wheel.
+- **The macOS wheel needs macOS 27 or newer** (`MACOS_TARGET` in `gdh-checks.yml`, the
+  `27_0` in its name), which is what `air0` runs. The macOS jobs therefore run on
+  `xcode-27`, GitHub's macOS 27 image (27.0.1 on 2026-12-30), not on `macos-latest`, which
+  is macOS 26 and cannot install that wheel. Keep the target at or below both that image's
+  macOS and `air0`'s: `27.0`, not `27.3`. When GitHub adds a `macos-27` label, use it.
 - **No `intel` file for macOS:** `intel-cmplr-lib-rt` and `icc_rt` publish no macOS wheel.
 - **No `cuda13` file:** its markers leave it empty on Python 3.15 (`pyproject.toml`), and the
   helper refuses to write an empty file. When CuPy publishes cp315 wheels, add `cuda13` to
@@ -71,8 +71,8 @@ So **nothing is compiled on a host**, and every dependency must have a ready-mad
   newest versions that have wheels, and the install job tests exactly that set before
   anything is published. The Linux files target glibc 2.39 (Fedora 45 is newer; 2.28 resolves
   an old PyQt6). The macOS files target macOS 14, the oldest that numpy, scipy and av have wheels for;
-  resolving for macOS 26 or 27 gives byte-identical files (checked 2026-12-30), so the
-  wheel's higher floor changes nothing here.
+  resolving for macOS 27 gives byte-identical files (checked 2026-12-30), so the wheel's
+  higher floor changes nothing here.
 - **`vhs-decode --version` prints the tag without its `v`** (`vhs-decode 0.4.0-gdh-1.0`),
   which is the pin's `version`. The install job checks it. On a machine with no `ffmpeg`
   on `PATH`, the first run of any program first downloads static-ffmpeg into the

@@ -44,12 +44,12 @@ env:
   # The one interpreter the fleet runs (DEPLOY_PYTHON in deploy-self-hosted.yml). The wheel
   # is built for it alone, and the requirements files are resolved for it.
   PYTHON_VERSION: "3.15"
-  # The oldest macOS the macOS wheel runs on. It is the macOS of GitHub's newest runner
-  # (`macos-latest`), the newest one a wheel can be built for and also installed and tested
-  # on here; air0, the fleet's one Mac, runs a newer macOS than that. Upstream's
-  # pyproject.toml asks cibuildwheel for 10.12, which it raises to 11.0 on arm64. Raise this
-  # when `macos-latest` moves to a newer macOS, and never above air0's.
-  MACOS_TARGET: "26.0"
+  # The oldest macOS the macOS wheel runs on: 27, which air0, the fleet's one Mac, runs.
+  # Upstream's pyproject.toml asks cibuildwheel for 10.12, which it raises to 11.0 on arm64.
+  # The macOS jobs below run on `xcode-27`, GitHub's macOS 27 image (27.0.1), because a
+  # wheel built for 27 cannot be installed on `macos-latest`, which is macOS 26. Keep this
+  # at or below both that image's macOS and air0's, or one of them can no longer install it.
+  MACOS_TARGET: "27.0"
 
 defaults:
   run:
@@ -79,8 +79,11 @@ jobs:
 
       - name: actionlint
         # Our two files only: upstream's workflows are disabled on this fork and are kept
-        # byte-identical, so their lint findings are upstream's to fix.
-        run: actionlint -color .github/workflows/gdh-checks.yml .github/workflows/gdh-release.yml
+        # byte-identical, so their lint findings are upstream's to fix. `xcode-27` is a
+        # GitHub-hosted label this actionlint does not know yet, hence the one -ignore.
+        run: >-
+          actionlint -color -ignore 'label "xcode-27" is unknown'
+          .github/workflows/gdh-checks.yml .github/workflows/gdh-release.yml
 
       - name: Action lockfile
         # .github/workflows/actions.lock pins every action these two files use to one
@@ -109,7 +112,8 @@ jobs:
             os: ubuntu-latest
             cibw_build: cp315-manylinux_x86_64
           - platform: macos-arm64
-            os: macos-latest
+            # macOS 27 on Apple Silicon; see MACOS_TARGET.
+            os: xcode-27
             cibw_build: cp315-macosx_arm64
     env:
       CIBW_BUILD: ${{ matrix.cibw_build }}
@@ -299,7 +303,7 @@ jobs:
             container: registry.fedoraproject.org/fedora:45
             extras: intel hifi_gui_qt6 gnuradio
           - platform: macos-arm64
-            os: macos-latest
+            os: xcode-27
             container: ""
             extras: hifi_gui_qt6 gnuradio
     env:
