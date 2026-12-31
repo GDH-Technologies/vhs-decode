@@ -12,8 +12,10 @@
 # Builds the release wheels (what upstream's push_pypi.yml uses as an action).
 cibuildwheel==4.4.0
 # Writes the release's requirements files and installs them in the install check.
-# Held to the fleet's 0.13 series.
-uv>=0.13.9,<0.14
+# Held to one minor series, because uv marks its breaking changes by minor version: a new
+# series arrives by editing this line. The hosts install with their own uv (0.13.9 on wm
+# and air0 on 2026-12-31); 0.13.9 and 0.14.0 write the same pins and hashes.
+uv>=0.14.0,<0.15
 # Lints our two workflow files.
 actionlint-py==1.7.12.25
 shellcheck-py==0.12.0.1
