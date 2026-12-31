@@ -398,6 +398,15 @@ these silently breaks fleet decode jobs:
 - The toolkit parses timestamped `File Frame` lines for rolling fps/ETA and the final
   `Took ... FPS post-setup` line for completion-rate comparison. Changing these log
   lines breaks fleet progress reporting.
+- **`vhs-decode` exits with status 75 when the output disk has under 10 GB free and stdin
+  is not a terminal** (fork-only, `vhsdecode/disk_space.py`, 2026-12-31, issue #44).
+  Upstream pauses there and waits forever, which hung air0's deploy warm-up. The check runs
+  before any output is opened, then after each of the first 100 fields and every 500 after
+  that; a stop mid-decode saves the JSON first, so `--resume` can continue it. stderr gets
+  `ERROR: Less than 10GB of free disk space is remaining (N GiB free on <folder>) ...`.
+  `--low_disk pause|exit` forces one behaviour; `auto` (the default) tests **stdin**, because
+  the toolkit runs a decode with stdin on `/dev/null` and stderr on a pty. Every other error
+  still exits 1. `cvbs-decode`, `hifi-decode` and `ld-decode` have no such check.
 - GPU decode (`--use-gpu`) additionally requires cupy present in that host's vhs-decode
   pipx venv (see Fleet deployment above). On Python 3.15 no host has it, so the flag
   silently falls back to the CPU.

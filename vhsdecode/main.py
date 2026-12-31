@@ -33,6 +33,7 @@ from vhsdecode.cmdcommons import (
     test_output_file,
 )
 from vhsdecode.formats import TAPE_SPEEDS
+from vhsdecode import disk_space
 from vhsdecode import lazy_imports
 
 try:
@@ -177,6 +178,18 @@ def main(args=None, use_gui=False):
             " outputs are reconciled to the last complete frame and decoding"
             " appends from there. Not compatible with --overwrite, -s or"
             " --start_fileloc."
+        ),
+    )
+    parser.add_argument(
+        "--low_disk",
+        dest="low_disk",
+        choices=disk_space.MODES,
+        default="auto",
+        help=(
+            "What to do while the output disk has under 10 GB free. pause:"
+            " wait for space. exit: stop with an error and exit status"
+            f" {disk_space.EXIT_LOW_DISK}. auto (default): pause when stdin is"
+            " a terminal, exit when it is not."
         ),
     )
     luma_group = parser.add_argument_group("Luma decoding options")
@@ -657,6 +670,36 @@ def main(args=None, use_gui=False):
                 print("\t", conflict)
             sys.exit(1)
 
+    # Fork-only (vhsdecode/disk_space.py): what a nearly full output disk does
+    # to this run. Checked here first, before any output is opened, so a run
+    # with nobody to wait at stops in a second and leaves an earlier decode's
+    # files and a --resume journal as they were.
+    low_disk_mode = disk_space.resolve_mode(args.low_disk)
+    output_dir = os.path.dirname(os.path.abspath(outname))
+
+    def check_disk_space(started):
+        """None once the output disk has room; the exit status if the run must stop."""
+        try:
+            disk_space.check(output_dir, low_disk_mode)
+        except disk_space.LowDiskSpace as low:
+            print(f"\nERROR: {low}", file=sys.stderr)
+            print(
+                "Free some space and run the decode again"
+                + (" with --resume" if started and args.write_db else "")
+                + ", or pass --low_disk pause to wait for space instead.",
+                file=sys.stderr,
+            )
+            return disk_space.EXIT_LOW_DISK
+        return None
+
+    try:
+        low_disk_status = check_disk_space(started=False)
+    except KeyboardInterrupt:
+        print("\nTerminated before the decode started")
+        sys.exit(1)
+    if low_disk_status is not None:
+        sys.exit(low_disk_status)
+
     system = select_system(args)
     sample_freq = select_sample_freq(args)
 
@@ -1037,30 +1080,18 @@ def main(args=None, use_gui=False):
 
         if vhsd.fields_written < 100 or ((vhsd.fields_written % 500) == 0):
             jsondumper.write()
-            # Check free disk space
-            output_dir = os.path.dirname(os.path.abspath(outname))
+            # Check free disk space (fork: vhsdecode/disk_space.py; upstream
+            # pauses here inline and waits forever).
             try:
-                free_space = shutil.disk_usage(output_dir).free
-                if (
-                    free_space < 1024 * 1024 * 1024 * 10
-                ):  # 10GB, 500 fields_written needs around 675MB, 1G0B for some margin because there can be other things writing to the disk as well, the disk might fill before the next check otherwise.
-                    print(
-                        "\nLess than 10GB of free disk space is remaining, decoding paused. Decoding will resume once there is more space, or press Ctrl+C to exit.",
-                        file=sys.stderr,
-                    )
-                    while True:
-                        try:
-                            time.sleep(1)
-                            free_space = shutil.disk_usage(output_dir).free
-                            if free_space >= 1024 * 1024 * 1024 * 10:  # 10GB
-                                print("\nDisk space available, resuming decode.", file=sys.stderr)
-                                break
-                        except KeyboardInterrupt:
-                            print("\nTerminated, saving JSON and exiting")
-                            cleanup()
-                            sys.exit(1)
-            except OSError:
-                pass  # Ignore if we can't check disk space
+                low_disk_status = check_disk_space(started=True)
+            except KeyboardInterrupt:
+                print("\nTerminated, saving JSON and exiting")
+                cleanup()
+                sys.exit(1)
+            if low_disk_status is not None:
+                print("Saving JSON and exiting.", file=sys.stderr)
+                cleanup()
+                sys.exit(low_disk_status)
 
     if vhsd.fields_written:
         print("\nCompleted: saving JSON and exiting.", file=sys.stderr)
